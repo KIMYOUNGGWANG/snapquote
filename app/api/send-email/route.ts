@@ -40,7 +40,15 @@ export async function POST(req: Request) {
         let quotaContext: Awaited<ReturnType<typeof enforceUsageQuota>>["context"] = null
         let quotaUsed: number | undefined
         if (process.env.RESEND_API_KEY) {
-            const quota = await enforceUsageQuota(req, "send_email")
+            // Real sends go out from our Resend account, so only signed-in users may trigger them;
+            // a guest path would let anyone mail any address with any attachment.
+            const quota = await enforceUsageQuota(req, "send_email", { requireAuth: true })
+            if (quota.status === 401) {
+                return NextResponse.json(
+                    { error: "Sign in to send email.", code: "AUTH_REQUIRED" },
+                    { status: 401 }
+                )
+            }
             if (!quota.ok) {
                 return NextResponse.json(
                     {
