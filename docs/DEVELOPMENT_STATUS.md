@@ -193,4 +193,4 @@ More 메뉴(`components/more-menu.tsx`): Drafts, Clients, History, Time Tracking
 ## 14. 문서 정리 메모
 
 - `.gitignore`가 `*.md`를 무시해. git에 올라가는 문서는 `AGENTS.md`, `CLAUDE.md`, `README.md`, `MASTER_SPECIFICATION.md`, `docs/LEAD_CATCHER_PLAN.md`, 이 파일뿐이고 나머지(`PRD/`, `docs/` 대부분)는 로컬 전용이야.
-- `docs/api-spec.md`, `docs/inkdesk-api-spec.md`는 SnapQuote가 아니라 InkDesk 명세야. SnapQuote API는 이 문서 6장을 봐.
+- SnapQuote API 목록은 이 문서 6장이 기준이야. (예전 `docs/api-spec.md`는 InkDesk 명세라 2026-12-01에 지웠어.)
