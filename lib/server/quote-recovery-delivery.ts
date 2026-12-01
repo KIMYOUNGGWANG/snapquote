@@ -1,4 +1,5 @@
 import { Resend } from "resend"
+import { getEmailFrom } from "@/lib/email-from"
 import { extractGeminiText } from "@/lib/ai/gemini"
 import {
     appendCustomerPortalReviewLink,
@@ -189,7 +190,7 @@ export async function sendViaResend(input: {
     const safeBusinessName = escapeHtml(input.businessName)
 
     const response = await resend.emails.send({
-        from: "SnapQuote <onboarding@resend.dev>",
+        from: getEmailFrom(),
         to: [input.toEmail],
         subject,
         html: `

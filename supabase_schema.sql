@@ -10,7 +10,10 @@ create table profiles (
   address text,
   license_number text,
   tax_rate float default 13,
-  plan_tier text check (plan_tier in ('free', 'starter', 'pro', 'team')) default 'free'
+  plan_tier text check (plan_tier in ('free', 'starter', 'pro', 'team')) default 'free',
+  state_province text,
+  payment_link text,
+  estimate_template_url text
 );
 
 -- Clients
@@ -298,6 +301,7 @@ create table job_queue (
   status text check (status in ('pending', 'processing', 'completed', 'failed')) default 'pending',
   error_message text,
   scheduled_for timestamp with time zone default timezone('utc'::text, now()) not null,
+  completed_at timestamp with time zone,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
@@ -327,8 +331,13 @@ alter table job_queue enable row level security;
 
 -- Profiles policies
 create policy "Users can view own profile" on profiles for select using (auth.uid() = id);
-create policy "Users can update own profile" on profiles for update using (auth.uid() = id);
+create policy "Users can update own profile" on profiles for update using (auth.uid() = id) with check (auth.uid() = id);
 create policy "Users can insert own profile" on profiles for insert with check (auth.uid() = id);
+-- Browsers write only business-profile columns; plan/billing/referral columns are service-role only
+-- (see migration 20261121100000_restrict_profile_client_writes.sql, the source of truth for this allowlist).
+revoke all on profiles from anon;
+revoke insert, update, delete, truncate on profiles from authenticated;
+grant insert (id, business_name, logo_url, phone, email, address, license_number, tax_rate, state_province, payment_link, estimate_template_url), update (id, business_name, logo_url, phone, email, address, license_number, tax_rate, state_province, payment_link, estimate_template_url) on profiles to authenticated;
 
 -- Clients policies
 create policy "Users can view own clients" on clients for select using (auth.uid() = user_id);
@@ -435,8 +444,11 @@ create policy "Users can view own referral events" on referral_events for select
 
 -- Usage policies
 create policy "Users can view own usage counters" on usage_counters_monthly for select using (auth.uid() = user_id);
-create policy "Users can insert own usage counters" on usage_counters_monthly for insert with check (auth.uid() = user_id);
-create policy "Users can update own usage counters" on usage_counters_monthly for update using (auth.uid() = user_id);
+-- Read-only for owners: quota counters are written by the server with the service role
+-- (see migration 20261121110000_usage_counters_server_only.sql).
+revoke all on usage_counters_monthly from anon;
+revoke all on usage_counters_monthly from authenticated;
+grant select on usage_counters_monthly to authenticated;
 
 -- Pricing policies
 create policy "Anyone can view active pricing experiments" on pricing_experiments
@@ -466,6 +478,8 @@ create policy "Users cannot insert jobs directly" on job_queue for insert with c
 
 -- Indexes
 create index idx_job_queue_status_scheduled on job_queue (status, scheduled_for) where status = 'pending';
+-- One job per estimate/task/stage (see migration 20261201090000_schedule_followup_automation.sql).
+create unique index job_queue_dedupe_key on job_queue ((payload->>'estimate_id'), task_type, (coalesce(payload->>'followup_stage', '0'))) where payload ? 'estimate_id';
 create index idx_estimates_followup on estimates (status, last_followed_up_at, created_at) where status = 'sent';
 create index idx_estimates_followup_stage1 on estimates (status, first_followed_up_at, created_at) where status = 'sent';
 create index idx_estimates_followup_stage2 on estimates (status, second_followed_up_at, created_at) where status = 'sent';

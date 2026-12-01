@@ -595,6 +595,25 @@ describe('POST /api/transcribe', () => {
     assert.match(data.text, /4 feet/)
     assert.equal(state.usageQuota.recordCalls.length, 1)
     assert.equal(state.usageQuota.recordCalls[0].metric, 'transcribe')
+    assert.equal(state.usageQuota.recordCalls[0].input.units, 1)
+    assert.equal(state.openai.audioCalls[0].response_format, 'verbose_json')
+  })
+
+  test('records transcription usage in started minutes of audio', async () => {
+    const state = getTestState()
+    state.openai.audioTranscriptionsCreate = async () => ({ text: 'long walkthrough', duration: 125.4 })
+
+    const formData = new FormData()
+    formData.append('file', new File([new Uint8Array([1, 2, 3])], 'clip.wav', { type: 'audio/wav' }))
+
+    const res = await transcribeAudio(new Request('http://localhost/api/transcribe', {
+      method: 'POST',
+      body: formData,
+      headers: bearerHeader(),
+    }))
+
+    assert.equal(res.status, 200)
+    assert.equal(state.usageQuota.recordCalls[0].input.units, 3)
   })
 
   test('passes Spanish language hints through to Whisper', async () => {
@@ -713,7 +732,31 @@ describe('POST /api/send-email', () => {
     assert.match(data.mailtoUrl, /^mailto:/)
   })
 
-  test('returns quota payload when send_email quota is exceeded without auth header', async () => {
+  test('rejects guests before sending through Resend', async () => {
+    process.env.RESEND_API_KEY = 're_test_key'
+    const state = getTestState()
+    state.usageQuota.enforceResult = (_req, _metric, options) => (
+      options.requireAuth
+        ? { ok: false, error: 'Unauthorized', status: 401, context: null }
+        : { ok: true, context: null, isAnonymous: true }
+    )
+
+    const req = jsonRequest('http://localhost/api/send-email', {
+      to: 'victim@example.com',
+      subject: 'Estimate',
+      message: 'Please review',
+    })
+
+    const res = await sendEmail(req)
+    const data = await res.json()
+
+    assert.equal(res.status, 401)
+    assert.equal(data.code, 'AUTH_REQUIRED')
+    assert.equal(state.resend.sendCalls.length, 0)
+    assert.equal(state.usageQuota.enforceCalls[0].options.requireAuth, true)
+  })
+
+  test('returns quota payload when send_email quota is exceeded', async () => {
     process.env.RESEND_API_KEY = 're_test_key'
     const state = getTestState()
     state.usageQuota.enforceResult = {
@@ -778,6 +821,7 @@ describe('POST /api/send-email', () => {
     assert.equal(state.usageQuota.enforceCalls.length, 1)
 
     const sendPayload = state.resend.sendCalls[0]
+    assert.equal(sendPayload.from, 'SnapQuote <onboarding@resend.dev>')
     assert.equal(sendPayload.to[0], 'customer@example.com')
     assert.equal(sendPayload.attachments.length, 1)
     assert.ok(sendPayload.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))

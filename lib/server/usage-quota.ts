@@ -7,6 +7,7 @@ import {
 } from "@/lib/free-tier"
 import { resolveEffectivePlanTier } from "@/lib/server/effective-plan"
 import { estimateAiCostUsd } from "@/lib/ai/generate-provider"
+import { createServiceSupabaseClient } from "@/lib/server/stripe-connect"
 
 export type UsageMetric = "generate" | "transcribe" | "send_email"
 type PlanTier = "free" | "starter" | "pro" | "team"
@@ -29,6 +30,7 @@ interface UsageCountersRow {
 }
 
 interface UsageContext {
+    /** Service-role client (bypasses RLS). Only for this module's own queries, always filtered by userId. */
     supabase: SupabaseClient
     userId: string
     planTier: PlanTier
@@ -68,6 +70,8 @@ export interface UsageRecordInput {
     promptTokens?: number
     completionTokens?: number
     resendCostUsd?: number
+    /** How much to add to the metric counter (e.g. transcription minutes). Defaults to 1. */
+    units?: number
 }
 
 const PLAN_LIMITS: Record<PlanTier, Record<UsageMetric, number>> = {
@@ -259,15 +263,24 @@ async function resolveUsageContext(
     const userId = user.id
     const periodStart = getMonthPeriodStart()
 
-    try {
-        await ensureProfileRow(supabase, userId)
+    // The token only proves who the caller is. Counters are read and written with the service role, because
+    // browsers can no longer write usage_counters_monthly (otherwise anyone could reset their own free quota);
+    // every query below is pinned to this verified userId.
+    // Fail closed: a verified user must never fall back to "anonymous", which would skip their quota.
+    const serviceSupabase = createServiceSupabaseClient()
+    if (!serviceSupabase) {
+        return { context: null, status: 500, error: "Supabase service configuration is missing" }
+    }
 
-        const planTier = await loadPlanTier(supabase, userId)
-        const row = await getOrCreateUsageRow(supabase, userId, periodStart, planTier)
+    try {
+        await ensureProfileRow(serviceSupabase, userId)
+
+        const planTier = await loadPlanTier(serviceSupabase, userId)
+        const row = await getOrCreateUsageRow(serviceSupabase, userId, periodStart, planTier)
 
         return {
             context: {
-                supabase,
+                supabase: serviceSupabase,
                 userId,
                 planTier,
                 periodStart,
@@ -276,10 +289,8 @@ async function resolveUsageContext(
         }
     } catch (error) {
         console.error("Usage context resolution failed:", error)
-        if (options.requireAuth) {
-            return { context: null, status: 500, error: "Failed to resolve usage context" }
-        }
-        return { context: null, isAnonymous: true }
+        // Same rule as above: an unreadable counter must not turn a signed-in user into an unmetered one.
+        return { context: null, status: 500, error: "Failed to resolve usage context" }
     }
 }
 
@@ -348,9 +359,10 @@ export async function recordUsage(
     if (!context) return
 
     const current = context.row
-    const nextGenerateCount = toNumber(current.generate_count) + (metric === "generate" ? 1 : 0)
-    const nextTranscribeCount = toNumber(current.transcribe_count) + (metric === "transcribe" ? 1 : 0)
-    const nextSendEmailCount = toNumber(current.send_email_count) + (metric === "send_email" ? 1 : 0)
+    const units = Number.isFinite(input.units) && Number(input.units) > 0 ? Math.ceil(Number(input.units)) : 1
+    const nextGenerateCount = toNumber(current.generate_count) + (metric === "generate" ? units : 0)
+    const nextTranscribeCount = toNumber(current.transcribe_count) + (metric === "transcribe" ? units : 0)
+    const nextSendEmailCount = toNumber(current.send_email_count) + (metric === "send_email" ? units : 0)
 
     const promptTokens = Math.max(0, Math.floor(input.promptTokens || 0))
     const completionTokens = Math.max(0, Math.floor(input.completionTokens || 0))
@@ -376,6 +388,7 @@ export async function recordUsage(
         .from("usage_counters_monthly")
         .update(nextRowUpdate)
         .eq("id", current.id)
+        .eq("user_id", context.userId)
         .select("*")
         .single()
 

@@ -4,9 +4,9 @@
 > "음성 30초로 전문 영어 견적서 생성"  
 > "The Only Estimator That Works in a Basement"
 
-**Version:** 4.0 (Consolidated)  
-**Last Updated:** 2026-01-16  
-**Status:** Production Ready
+**Version:** 4.1  
+**Last Updated:** 2026-12-01 (기술·기능·개발 현황 섹션을 코드 기준으로 갱신)  
+**Status:** Private beta. 출시 전 남은 일은 Development Status 참고
 
 ---
 
@@ -238,241 +238,114 @@ SnapQuote은 현장 기술자(Plumbers, Electricians, Contractors)를 위한 AI 
 
 ## Technical Architecture
 
+> 2026-12-01 코드 기준. 화면·API·테이블 전체 목록과 상태는 [`docs/DEVELOPMENT_STATUS.md`](./docs/DEVELOPMENT_STATUS.md)에 있어.
+
 ### Tech Stack
 
-#### Frontend
-- **Framework**: Next.js 14 (App Router)
-- **Language**: TypeScript
-- **Styling**: Tailwind CSS + Shadcn UI
-- **Icons**: Lucide React
-- **PWA**: next-pwa (Progressive Web App)
-
-#### Local Storage & Offline
-- **IndexedDB**: Dexie.js (오프라인 CRUD)
-- **Service Worker**: Workbox (오프라인 캐싱)
-- **Sync Queue**: 충돌 방지 시스템
-
-#### Backend
-- **Database**: Supabase (PostgreSQL)
-- **Authentication**: Supabase Auth
-- **Real-time**: Supabase Subscriptions (동기화 상태)
-- **Storage**: Supabase Storage (사진)
-
-#### AI & Voice
-- **Speech-to-Text**: OpenAI Whisper-1
-- **Text Formatting**: GPT-4o (견적 생성)
-- **Custom Vocabulary**: 사용자별 전문 용어 저장
-
-#### PDF Generation
-- **Library**: @react-pdf/renderer
-- **Font**: Helvetica (기본)
-- **Templates**: 주별 Legal Templates
-
-#### Payment
-- **Provider**: Stripe Payment Links
-- **Webhook**: 결제 완료 알림
-
-#### Monitoring
-- **Error Tracking**: Sentry (선택)
-- **Analytics**: PostHog (선택)
+| 영역 | 실제 사용 |
+|---|---|
+| Frontend | Next.js 16 (App Router, `next dev --webpack`), React 18, TypeScript, Tailwind CSS, shadcn 스타일 로컬 컴포넌트, lucide-react |
+| 로컬 저장·오프라인 | IndexedDB via `idb` (Dexie 아님), 직접 작성한 서비스 워커 `public/sw.js` (Workbox/next-pwa 아님) |
+| Backend | Supabase Auth(매직 링크·Google OAuth), Postgres + RLS, Storage(`completion-photos`), Edge Functions 2개 |
+| AI | Gemini `gemini-2.5-flash` 또는 OpenAI `gpt-4o` (키가 있으면 Gemini 우선), 영수증 `gpt-4o-mini`, 음성 `whisper-1` |
+| PDF | `@react-pdf/renderer`, 브라우저에서 생성 |
+| 결제 | Stripe Connect 결제 링크(고객 결제) + Stripe Billing(구독) |
+| 발송 | Resend(이메일), Twilio REST(SMS) |
+| 연동 | QuickBooks Online(인보이스 동기화) |
+| 속도 제한 | Upstash Redis REST 또는 메모리 |
+| 테스트 | `node --test`(API 388개), Playwright(e2e 21개) |
 
 ### Database Schema
 
-```sql
--- Profiles (사용자 프로필)
-CREATE TABLE profiles (
-  id UUID PRIMARY KEY,
-  email TEXT UNIQUE NOT NULL,
-  business_name TEXT,
-  phone TEXT,
-  city TEXT,                    -- 가격 책정용
-  country TEXT DEFAULT 'Canada', -- 지역별 포맷팅
-  tax_rate FLOAT DEFAULT 0.13,
-  created_at TIMESTAMP DEFAULT NOW()
-);
+스키마 기준은 `supabase/migrations/`(39개)야. 루트 `supabase_schema.sql`은 일부만 담은 스냅샷이라 믿지 마.
 
--- Estimates (견적서)
-CREATE TABLE estimates (
-  id UUID PRIMARY KEY,
-  user_id UUID REFERENCES profiles(id),
-  
-  -- 견적 번호
-  estimate_number TEXT,         -- EST-YYYY-NNN
-  
-  -- 고객 정보 (별도 테이블 없이)
-  client_name TEXT,
-  client_address TEXT,
-  client_phone TEXT,
-  
-  -- 견적 데이터
-  items JSONB,                  -- [{description, qty, price, is_value_add}]
-  total_amount NUMERIC,
-  
-  -- 파일
-  photo_url TEXT,
-  pdf_url TEXT,
-  
-  -- 오프라인 동기화
-  synced BOOLEAN DEFAULT false,
-  created_offline BOOLEAN DEFAULT false,
-  
-  created_at TIMESTAMP DEFAULT NOW()
-);
+| 묶음 | 테이블 |
+|---|---|
+| 기본 | `profiles`, `clients`, `estimates`, `estimate_items`, `feedback` |
+| 견적 | `estimate_sections`, `estimate_section_items`, `estimate_attachments`, `estimate_share_links` |
+| 운영 | `analytics_events`, `ops_alerts`, `sync_change_log`, `leads` |
+| 추천·사용량 | `referral_tokens`, `referral_events`, `referral_claims`, `usage_counters_monthly` |
+| 가격 실험 | `pricing_experiments`, `pricing_assignments`, `pricing_conversions` |
+| 자동화 | `automations`, `job_queue` |
+| SMS | `sms_messages`, `sms_credit_ledger` |
+| 온보딩 | `onboarding_lifecycle_sends` |
+| QuickBooks | `quickbooks_connections`, `quickbooks_invoice_links` |
+| 팀 | `team_workspaces`, `team_workspace_members`, `team_workspace_invites`, `team_estimate_sessions` |
 
--- Row Level Security
-ALTER TABLE estimates ENABLE ROW LEVEL SECURITY;
-
-CREATE POLICY "Users can only see their own estimates"
-  ON estimates FOR SELECT
-  USING (auth.uid() = user_id);
-```
+모든 테이블에 RLS가 켜져 있고, 결제 상태 컬럼은 트리거 `guard_estimate_payment_state`가 서버만 바꾸게 막아.
 
 ### Project Structure
 
 ```
-/app
-  /api
-    /generate/route.ts          # AI 견적 생성 API
-    /transcribe/route.ts        # Whisper 음성 인식 API
-  /new-estimate/page.tsx        # 새 견적 생성 페이지
-  /history/page.tsx             # 견적 히스토리
-  layout.tsx                    # 전역 레이아웃 + metadata
+app/
+  page.tsx                 대시보드
+  new-estimate/            견적 작성기 (핵심)
+  history/ drafts/ clients/ receipts/ time-tracking/ automation/ team/ profile/ pricing/
+  q/[token]/               고객 포털 (승인·수정 요청·결제·완료 보고서)
+  landing/ privacy/ terms/ login/ auth/callback/ payment-success/ quickbooks/callback/
+  api/                     48개 라우트 (AI, 구독, 결제, 발송, 포털, 팀, QuickBooks, 추천, 분석)
 
-/components
-  audio-recorder.tsx            # 음성 녹음 컴포넌트
-  estimate-pdf.tsx              # PDF 문서 생성
-  pdf-preview-modal.tsx         # PDF 미리보기 모달
-  legal-modal.tsx               # 법적 고지 모달
-  sync-manager.tsx              # Supabase 동기화
-  /ui/*                         # Shadcn UI 컴포넌트
+components/
+  new-estimate/ job-completion/ customer-portal/ automation/ ui/
+  estimate-pdf.tsx, pdf-preview-modal.tsx, audio-recorder.tsx, sync-manager.tsx, bottom-nav.tsx ...
 
-/lib
-  db.ts                         # IndexedDB 설정
-  estimates-storage.ts          # 견적 CRUD
-  sync.ts                       # Supabase 동기화 로직
-  supabase.ts                   # Supabase 클라이언트
-  openai.ts                     # OpenAI 클라이언트
-  utils.ts                      # 유틸리티 함수
+lib/
+  ai/                      프롬프트·공급자 선택 (generate-prompt.ts, generate-provider.ts, gemini.ts)
+  server/                  인증, 사용량 한도, Stripe, QuickBooks, 팀, 견적 회수, 고객 포털
+  estimates/               금액 계산, 잔금, 초안 상태
+  db.ts, sync.ts           IndexedDB와 Supabase 동기화
 
-/public
-  manifest.json                 # PWA 매니페스트
-  icon-192x192.png             # 앱 아이콘
-  icon-512x512.png             # 앱 아이콘
+supabase/
+  migrations/              스키마 기준
+  functions/               cron-scheduler, send-message
+
+tests/
+  api/                     node:test
+  e2e/                     Playwright
 ```
 
 ---
 
 ## Feature Specifications
 
-### 1. Core Features (MVP 완료)
+> 아래는 지금 `main`에서 동작하는 기능이야. 화면별 세부 동작은 `docs/DEVELOPMENT_STATUS.md` 2~5장.
 
-#### Smart Voice Record
-- **음성 입력**: 큰 마이크 버튼 (120px, 장갑 고려)
-- **Whisper API**: 음성 인식 (영어 우선)
-- **업계 용어 힌트**: 2x4, PEX, P-trap, GFCI, Moen, Delta 등
-- **오프라인 저장**: IndexedDB via Dexie.js
-- **백그라운드 동기화**: 인터넷 복구 시 자동 업로드
+### 1. 견적 캡처와 생성
+- **입력**: 사진 / 음성 / 텍스트. 입력 언어 Auto·Spanish(Beta)·Korean·English → 영어 견적
+- **음성**: `whisper-1` 전사. 오프라인이면 녹음을 쌓아 두고 온라인 때 전사
+- **생성**: `/api/generate`. 사용자 단가표를 프롬프트에 넣어 내 가격을 따르게 함
+- **편집**: 줄·섹션, 단가 자동완성, Excel 가져오기, 영수증 스캔, 옵션 견적, 서명
+- **초안**: 캡처만 저장했다가 `/drafts`에서 이어서 작성
 
-#### Mistake Proofing (2단계 확인)
-- **1차**: 음성 → 텍스트 변환 결과 표시
-- **2차**: 사용자가 텍스트 에디터에서 수정 가능
-- **재녹음 버튼**: 수정 버튼보다 2배 크게 (실수 인정이 더 쉽게)
-- **원본 재생**: 녹음된 오디오 확인 가능
+### 2. 발송과 고객 포털
+- **PDF**: 로고·사업자 정보·세금·Notes, Pro 템플릿 배경
+- **이메일·SMS**: Resend, Twilio. SMS는 크레딧 원장으로 중복 차감 방지
+- **고객 포털 `/q/[token]`**: 승인 또는 수정 요청(메시지 필수), 결제, 완료 보고서 확인
 
-#### Magic Formatter (AI 문장 변환)
-- **입력**: "싱크대 교체"
-- **출력**: "Kitchen Sink Installation & Sealing with Warranty"
-- **모델**: GPT-4o
-- **비용**: ~$0.004/견적
+### 3. 결제
+- **결제 링크**: 전액·계약금·직접 입력 금액 → Stripe Connect
+- **정산**: 웹훅이 세션 단위 원장으로 받은 금액을 누적. 계약금만으로는 paid가 되지 않음
+- **잔금**: 완료 확정 후 남은 금액으로 새 링크
 
-#### Professional PDF Generation
-- **회사 정보**: 로고, 사업체명, 연락처
-- **견적 번호**: EST-YYYY-NNN 형식
-- **고객 정보**: 이름, 주소, 전화번호
-- **항목 테이블**: Description, Qty, Unit Price, Total
-- **요약**: Subtotal, Tax, Grand Total
-- **Notes**: Summary, Payment Terms, Closing Note
-- **법적 고지**: Disclaimer 자동 포함
-- **Trust Badges**: 라이선스 번호, 보험 가입 여부
+### 4. 작업 완료 보고서
+- 완료 사진 → AI가 견적 줄에 매칭 → 검토 → 확정(금액 변경은 서버 검증) → 고객에게 보고서와 잔금 링크
+- 무료 요금제는 AI 매칭 월 2회
 
-### 2. Killer Features (유료화 핵심)
+### 5. 비즈니스 도구
+- 고객 관리, 영수증·시간 기록(기기에만 저장), 히스토리 CSV, QuickBooks 인보이스(Pro·Team), 팀 워크스페이스, 추천 프로그램, 자동 후속 연락(Auto-Pilot)
 
-#### Deposit Request (선금 결제 링크)
-- **Stripe 연동**: 결제 링크를 PDF에 삽입
-- **버튼**: "Deposit 50% ($XXX)" 클릭 → 즉시 결제
-- **알림**: 결제 완료 시 앱 & 이메일 알림
-
-#### Sync Status Indicator
-- **실시간 표시**: 업로드 진행 상황
-- **3단계**: 로컬 저장됨 → 업로드 중 → 동기화 완료
-- **충돌 방지**: 큐 시스템으로 순차 처리
-
-#### Project Type Classification
-- **Residential (기본값)**:
-  - 자재: Romex, Wood Studs, PVC 등 주거용
-  - 톤앤매너: 친절하고 이해하기 쉬운 설명
-  
-- **Commercial / Industrial**:
-  - 자재: EMT/Rigid Conduit, Steel Studs, Plenum Cable 등
-  - 톤앤매너: 전문적이고 시설 관리자 타겟
-
-#### Value Stacking (무료 항목 자동 추가)
-- **자동 포함** ($0, `is_value_add: true`):
-  - Site Preparation & Floor Protection
-  - Post-Service Safety Inspection
-  - Debris Removal & Cleanup
-
-### 3. Offline-First Architecture
-
-#### IndexedDB Storage
-```typescript
-// lib/db.ts
-import Dexie from 'dexie';
-
-export class EstimateDB extends Dexie {
-  estimates!: Dexie.Table<Estimate, number>;
-  
-  constructor() {
-    super('SnapQuoteDB');
-    this.version(1).stores({
-      estimates: '++id, user_id, synced, created_at'
-    });
-  }
-}
-
-export const db = new EstimateDB();
-```
-
-#### Service Worker
-- **캐싱**: App shell, 정적 리소스
-- **오프라인 표시**: 📶 인디케이터
-- **자동 업로드**: 온라인 복구 시
-
-#### Sync Queue System
-```typescript
-// lib/sync.ts
-export async function syncEstimates() {
-  const unsyncedEstimates = await db.estimates
-    .where('synced')
-    .equals(false)
-    .toArray();
-    
-  for (const estimate of unsyncedEstimates) {
-    try {
-      await supabase.from('estimates').insert(estimate);
-      await db.estimates.update(estimate.id, { synced: true });
-    } catch (error) {
-      // 재시도 로직
-    }
-  }
-}
-```
+### 6. Offline-First
+- IndexedDB 스토어: `estimates`, `photos`, `pendingAudio`, `priceList`, `receipts`, `timeEntries`, `clients`
+- 온라인 복귀 시 `syncEstimates`(`lib/sync.ts`)가 견적·항목·고객을 upsert. 충돌은 last-write-wins, 동시 실행은 single-flight로 막음
+- 서비스 워커: 페이지 network-first + `/offline.html`, 정적 파일 cache-first
 
 ---
 
 ## AI System Design
 
 ### System Prompt v5 LITE (Production)
+
+> ⚠️ 아래 프롬프트 본문은 2026-01 기록이야. 실제 프롬프트는 `lib/ai/generate-prompt.ts`(견적), `lib/ai/completion-prompt.ts`(완료 보고서)에 있고 그 뒤로 단가표 주입·지역 포맷 등이 바뀌었어. 공급자는 `GEMINI_API_KEY`가 있으면 Gemini `gemini-2.5-flash`, 없으면 OpenAI `gpt-4o`.
 
 **점수: 100/100** ⭐⭐⭐⭐⭐
 
@@ -757,70 +630,29 @@ OUTPUT FORMAT (JSON ONLY):
 
 ## Development Status
 
-### v3.0 구현 완료 기능 (MVP)
+> 2026-12-01 기준. 자세한 표는 [`docs/DEVELOPMENT_STATUS.md`](./docs/DEVELOPMENT_STATUS.md).
 
-#### 1. 음성 입력 시스템 ✅
-- 🎤 실시간 음성 녹음 - 시각적 오디오 파형 표시
-- 🔄 재녹음 기능
-- 🎧 재생 기능
-- 🗑️ 삭제 기능
-- Whisper API 통합 (영어 우선, 업계 용어 힌트)
+### 동작하는 것 (main)
+- 사진·음성·텍스트 → AI 견적 → PDF → 이메일·SMS 발송
+- 고객 포털 승인·수정 요청, Stripe Connect 결제 링크와 금액 누적 정산
+- 작업 완료 보고서와 잔금 결제 (2026-10)
+- 구독 4단계(Free/Starter/Pro/Team)와 월 사용량 한도, 녹음은 분 단위 기록 (2026-11)
+- 오프라인 저장·동기화, 팀 워크스페이스, QuickBooks, 추천, 가격 실험
 
-#### 2. 텍스트 검증 단계 ✅
-- ✏️ 수정 가능한 텍스트 박스
-- 🔍 2단계 확인 프로세스
+### 검증 (2026-12-01 로컬)
+| 항목 | 결과 |
+|---|---|
+| `pnpm test` | 388 pass / 0 fail |
+| `pnpm exec tsc --noEmit` | 에러 0 |
+| `pnpm lint` | 에러 0 |
+| CI | `pnpm test`만 실행 |
 
-#### 3. AI 견적 생성 (V5 LITE) ✅
-- 📋 세부 항목화 (Parts/Labor/Service)
-- 🎁 Value Stacking (무료 항목 자동 추가)
-- 🌐 다국어 지원 (한글 → 영어)
-- ⚠️ 안전 장치 ($5,000 이상 경고)
-- 🇨🇦/🇺🇸 지역별 포맷팅
-
-#### 4. 견적 편집 화면 ✅
-- 📝 항목별 편집 (Description, Qty, Price)
-- 🎨 FREE 항목 시각화
-- ➕ 항목 추가/삭제
-- 💾 자동 Total 계산
-
-#### 5. PDF 생성 및 미리보기 ✅
-- PDF 구성: 헤더, 고객 정보, 항목 테이블, 요약, Notes
-- 미리보기 모달 (`<iframe>`)
-- 다운로드 버튼
-- 라이브러리: @react-pdf/renderer
-
-#### 6. 오프라인 저장 (IndexedDB) ✅
-- 📦 로컬 저장소 (Dexie.js)
-- 🔄 CRUD 기능
-- 📊 통계 (저장 개수, 총 금액)
-
-#### 7. Supabase 동기화 ✅
-- Background Sync (온라인 복구 시 자동 업로드)
-- RLS (Row Level Security)
-
-#### 8. 히스토리 페이지 ✅
-- 📜 견적 목록 (최신순)
-- 🔧 액션: View, Preview, Download, Duplicate, Delete
-- 📱 모바일 최적화
-
-#### 9. PWA 설정 ✅
-- 📱 앱 설치 가능
-- 🏠 홈 스크린 아이콘
-- 📴 오프라인 지원
-
-#### 10. 법적 고지 모달 ✅
-- ⚖️ 첫 방문 시 표시
-- ✅ 동의 후 사용 가능
-
-### Performance Metrics
-
-| 항목 | 수치 |
-|------|------|
-| **음성 → 견적 생성** | ~30초 |
-| **AI 응답 시간** | ~5초 |
-| **PDF 생성** | ~2초 |
-| **비용/견적** | ~$0.01 |
-| **오프라인 지원** | ✅ 완전 지원 |
+### 출시 전에 막아야 할 것
+1. 메일 발신 주소가 `onboarding@resend.dev` → 인증된 우리 도메인으로
+2. 사이트 URL 기본값 `snapquote.ai` → 우리 도메인으로 (PR #23)
+3. 브라우저에서 요금제·사용량 값을 고칠 수 있는 구멍 (PR #22, #24)
+4. 자동 후속 연락 스케줄이 저장소에 없음 → 실제로 돌고 있는지 확인
+5. 영수증·시간 기록은 기기에만 저장
 
 ---
 
@@ -993,7 +825,7 @@ A: SnapQuote는 도구 제공자일 뿐, 계약 당사자가 아닙니다. 사�
 4. **명확한 가치**: "주당 10시간 절약"
 
 ### 현재 상태?
-MVP 완료, 프로덕션 배포 완료, 베타 테스터 모집 중
+핵심 흐름(견적 → 발송 → 승인 → 결제 → 완료 보고서) 동작. 메일 도메인·보안 PR·자동화 스케줄 정리 후 유료 출시 (2026-12-01)
 
 ### 다음 단계?
 - 베타 사용자 100명 확보
@@ -1022,5 +854,5 @@ MVP 완료, 프로덕션 배포 완료, 베타 테스터 모집 중
 
 *Version: Master Specification v1.0*  
 *Consolidated from: README.md, DEVELOPMENT.md, A-to-Z, v3 Final, v4 Plan, Prompt Analysis*  
-*Last Updated: 2026-01-16*  
-*Status: Production Ready*
+*Last Updated: 2026-12-01*  
+*Status: Private beta*
