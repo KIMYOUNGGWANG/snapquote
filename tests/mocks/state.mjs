@@ -74,9 +74,10 @@ function normalizeResult(result) {
   return { data: result, error: null }
 }
 
-function createQueryBuilder(state, table) {
+function createQueryBuilder(state, table, client) {
   const query = {
     table,
+    client,
     action: 'select',
     payload: undefined,
     selectColumns: undefined,
@@ -193,7 +194,8 @@ function createQueryBuilder(state, table) {
   return builder
 }
 
-export function createSupabaseClientMock(state) {
+// client labels which mock made a query (e.g. 'authed' vs 'service'), so tests can assert the role used.
+export function createSupabaseClientMock(state, client = 'default') {
   return {
     auth: {
       getUser: async () => ({
@@ -205,7 +207,26 @@ export function createSupabaseClientMock(state) {
     },
 
     from(table) {
-      return createQueryBuilder(state, table)
+      return createQueryBuilder(state, table, client)
+    },
+
+    storage: {
+      from(bucket) {
+        return {
+          upload: async (path, body, options) => {
+            state.storage.uploadCalls.push({ bucket, path, body, options })
+            return state.storage.upload({ bucket, path, body, options })
+          },
+          download: async (path) => {
+            state.storage.downloadCalls.push({ bucket, path })
+            return state.storage.download({ bucket, path })
+          },
+          remove: async (paths) => {
+            state.storage.removeCalls.push({ bucket, paths })
+            return { data: [], error: null }
+          },
+        }
+      },
     },
 
     rpc(name, args) {
@@ -342,6 +363,14 @@ export function resetTestState() {
         type: 'noop',
         data: { object: {} },
       }),
+    },
+
+    storage: {
+      uploadCalls: [],
+      downloadCalls: [],
+      removeCalls: [],
+      upload: async ({ path }) => ({ data: { path }, error: null }),
+      download: async () => ({ data: new Blob([Buffer.from('photo')], { type: 'image/jpeg' }), error: null }),
     },
 
     resend: {

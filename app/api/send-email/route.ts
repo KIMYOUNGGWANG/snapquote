@@ -4,6 +4,7 @@ import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { enforceUsageQuota, recordUsage } from '@/lib/server/usage-quota';
 import { buildEmailWatermarkHtml, buildEmailFooterHtml } from '@/lib/email-watermark';
 import { errorMessage } from "@/lib/unknown-fields"
+import { getEmailFrom } from '@/lib/email-from';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10MB
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -40,7 +41,15 @@ export async function POST(req: Request) {
         let quotaContext: Awaited<ReturnType<typeof enforceUsageQuota>>["context"] = null
         let quotaUsed: number | undefined
         if (process.env.RESEND_API_KEY) {
-            const quota = await enforceUsageQuota(req, "send_email")
+            // Real sends go out from our Resend account, so only signed-in users may trigger them;
+            // a guest path would let anyone mail any address with any attachment.
+            const quota = await enforceUsageQuota(req, "send_email", { requireAuth: true })
+            if (quota.status === 401) {
+                return NextResponse.json(
+                    { error: "Sign in to send email.", code: "AUTH_REQUIRED" },
+                    { status: 401 }
+                )
+            }
             if (!quota.ok) {
                 return NextResponse.json(
                     {
@@ -142,7 +151,7 @@ export async function POST(req: Request) {
         `;
 
         const data = await resend.emails.send({
-            from: 'SnapQuote <onboarding@resend.dev>', // Update with verified domain later
+            from: getEmailFrom(),
             to: [recipientEmail],
             subject: subject || 'Your Estimate from SnapQuote',
             html: htmlContent,

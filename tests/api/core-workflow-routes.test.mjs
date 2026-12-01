@@ -327,6 +327,7 @@ describe('POST /api/generate', () => {
       assert.equal(data.items[0].description, 'Pressure test and diagnostics')
       assert.equal(state.openai.chatCalls.length, 0)
       assert.equal(state.usageQuota.recordCalls.length, 1)
+      assert.equal(state.usageQuota.recordCalls[0].input.model, 'gemini-2.5-flash')
       assert.equal(state.usageQuota.recordCalls[0].input.promptTokens, 77)
       assert.equal(state.usageQuota.recordCalls[0].input.completionTokens, 21)
     } finally {
@@ -731,7 +732,31 @@ describe('POST /api/send-email', () => {
     assert.match(data.mailtoUrl, /^mailto:/)
   })
 
-  test('returns quota payload when send_email quota is exceeded without auth header', async () => {
+  test('rejects guests before sending through Resend', async () => {
+    process.env.RESEND_API_KEY = 're_test_key'
+    const state = getTestState()
+    state.usageQuota.enforceResult = (_req, _metric, options) => (
+      options.requireAuth
+        ? { ok: false, error: 'Unauthorized', status: 401, context: null }
+        : { ok: true, context: null, isAnonymous: true }
+    )
+
+    const req = jsonRequest('http://localhost/api/send-email', {
+      to: 'victim@example.com',
+      subject: 'Estimate',
+      message: 'Please review',
+    })
+
+    const res = await sendEmail(req)
+    const data = await res.json()
+
+    assert.equal(res.status, 401)
+    assert.equal(data.code, 'AUTH_REQUIRED')
+    assert.equal(state.resend.sendCalls.length, 0)
+    assert.equal(state.usageQuota.enforceCalls[0].options.requireAuth, true)
+  })
+
+  test('returns quota payload when send_email quota is exceeded', async () => {
     process.env.RESEND_API_KEY = 're_test_key'
     const state = getTestState()
     state.usageQuota.enforceResult = {
@@ -796,6 +821,7 @@ describe('POST /api/send-email', () => {
     assert.equal(state.usageQuota.enforceCalls.length, 1)
 
     const sendPayload = state.resend.sendCalls[0]
+    assert.equal(sendPayload.from, 'SnapQuote <onboarding@resend.dev>')
     assert.equal(sendPayload.to[0], 'customer@example.com')
     assert.equal(sendPayload.attachments.length, 1)
     assert.ok(sendPayload.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))

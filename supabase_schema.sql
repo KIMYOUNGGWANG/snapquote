@@ -10,7 +10,12 @@ create table profiles (
   address text,
   license_number text,
   tax_rate float default 13,
-  plan_tier text check (plan_tier in ('free', 'starter', 'pro', 'team')) default 'free'
+  plan_tier text check (plan_tier in ('free', 'starter', 'pro', 'team')) default 'free',
+  state_province text,
+  payment_link text,
+  estimate_template_url text,
+  public_slug text unique check (public_slug is null or public_slug ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'),
+  request_hide_price_range boolean not null default false
 );
 
 -- Clients
@@ -298,6 +303,7 @@ create table job_queue (
   status text check (status in ('pending', 'processing', 'completed', 'failed')) default 'pending',
   error_message text,
   scheduled_for timestamp with time zone default timezone('utc'::text, now()) not null,
+  completed_at timestamp with time zone,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
@@ -327,8 +333,13 @@ alter table job_queue enable row level security;
 
 -- Profiles policies
 create policy "Users can view own profile" on profiles for select using (auth.uid() = id);
-create policy "Users can update own profile" on profiles for update using (auth.uid() = id);
+create policy "Users can update own profile" on profiles for update using (auth.uid() = id) with check (auth.uid() = id);
 create policy "Users can insert own profile" on profiles for insert with check (auth.uid() = id);
+-- Browsers write only business-profile columns; plan/billing/referral columns are service-role only
+-- (see migration 20261121100000_restrict_profile_client_writes.sql, the source of truth for this allowlist).
+revoke all on profiles from anon;
+revoke insert, update, delete, truncate on profiles from authenticated;
+grant insert (id, business_name, logo_url, phone, email, address, license_number, tax_rate, state_province, payment_link, estimate_template_url, public_slug, request_hide_price_range), update (id, business_name, logo_url, phone, email, address, license_number, tax_rate, state_province, payment_link, estimate_template_url, public_slug, request_hide_price_range) on profiles to authenticated;
 
 -- Clients policies
 create policy "Users can view own clients" on clients for select using (auth.uid() = user_id);
@@ -435,8 +446,11 @@ create policy "Users can view own referral events" on referral_events for select
 
 -- Usage policies
 create policy "Users can view own usage counters" on usage_counters_monthly for select using (auth.uid() = user_id);
-create policy "Users can insert own usage counters" on usage_counters_monthly for insert with check (auth.uid() = user_id);
-create policy "Users can update own usage counters" on usage_counters_monthly for update using (auth.uid() = user_id);
+-- Read-only for owners: quota counters are written by the server with the service role
+-- (see migration 20261121110000_usage_counters_server_only.sql).
+revoke all on usage_counters_monthly from anon;
+revoke all on usage_counters_monthly from authenticated;
+grant select on usage_counters_monthly to authenticated;
 
 -- Pricing policies
 create policy "Anyone can view active pricing experiments" on pricing_experiments
@@ -466,6 +480,8 @@ create policy "Users cannot insert jobs directly" on job_queue for insert with c
 
 -- Indexes
 create index idx_job_queue_status_scheduled on job_queue (status, scheduled_for) where status = 'pending';
+-- One job per estimate/task/stage (see migration 20261201090000_schedule_followup_automation.sql).
+create unique index job_queue_dedupe_key on job_queue ((payload->>'estimate_id'), task_type, (coalesce(payload->>'followup_stage', '0'))) where payload ? 'estimate_id';
 create index idx_estimates_followup on estimates (status, last_followed_up_at, created_at) where status = 'sent';
 create index idx_estimates_followup_stage1 on estimates (status, first_followed_up_at, created_at) where status = 'sent';
 create index idx_estimates_followup_stage2 on estimates (status, second_followed_up_at, created_at) where status = 'sent';
@@ -541,3 +557,30 @@ create policy "Users can view own walkthroughs" on public.estimate_walkthroughs
 
 -- Defense in depth: even if RLS is later disabled or a permissive policy is added, clients still cannot write.
 revoke insert, update, delete, truncate on public.estimate_walkthroughs from anon, authenticated;
+
+-- Customer photo-diagnosis requests (see migration 20261121000000_add_customer_requests.sql).
+-- Server routes write with the service role; the owner can only read.
+create table customer_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles(id) on delete cascade,
+  status text not null default 'new' check (status in ('new', 'drafted', 'dismissed')),
+  customer_name text not null check (char_length(customer_name) between 1 and 120),
+  customer_email text check (customer_email is null or char_length(customer_email) <= 254),
+  customer_phone text check (customer_phone is null or char_length(customer_phone) <= 40),
+  area_label text check (area_label is null or char_length(area_label) <= 120),
+  diagnosis jsonb not null check (jsonb_typeof(diagnosis) = 'object' and pg_column_size(diagnosis) <= 8192),
+  photo_paths text[] not null default '{}' check (cardinality(photo_paths) <= 3),
+  estimate_id text check (estimate_id is null or char_length(estimate_id) <= 120),
+  created_at timestamp with time zone not null default timezone('utc'::text, now()),
+  updated_at timestamp with time zone not null default timezone('utc'::text, now()),
+  constraint customer_requests_has_contact check (customer_email is not null or customer_phone is not null)
+);
+alter table customer_requests enable row level security;
+create policy "Owner reads own customer requests" on customer_requests for select using ((select auth.uid()) = user_id);
+revoke all on customer_requests from anon;
+revoke insert, update, delete, truncate on customer_requests from anon, authenticated;
+grant select on customer_requests to authenticated;
+create index customer_requests_user_created_idx on customer_requests (user_id, created_at desc);
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('request-photos', 'request-photos', false, 409600, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
