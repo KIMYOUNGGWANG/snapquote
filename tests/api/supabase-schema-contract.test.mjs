@@ -56,6 +56,19 @@ describe("Supabase schema contract", () => {
     assert.match(schema, /for insert to authenticated\s+with check \(bucket_id = 'completion-photos' and \(storage\.foldername\(name\)\)\[1\] = \(select auth\.uid\(\)\)::text\)/);
   });
 
+  test("fresh schema has server-only customer requests and the public request link", async () => {
+    const schema = await readFile(schemaUrl, "utf8");
+
+    assert.match(schema, /public_slug text unique check \(public_slug is null or public_slug ~ '\^\[a-z0-9\]\[a-z0-9-\]\{1,38\}\[a-z0-9\]\$'\)/);
+    assert.match(schema, /request_hide_price_range boolean not null default false/);
+    assert.match(schema, /create table customer_requests \(/);
+    assert.match(schema, /alter table customer_requests enable row level security;/);
+    assert.match(schema, /create policy "Owner reads own customer requests" on customer_requests for select using \(\(select auth\.uid\(\)\) = user_id\);/);
+    assert.match(schema, /revoke insert, update, delete, truncate on customer_requests from anon, authenticated;/);
+    assert.match(schema, /values \('request-photos', 'request-photos', false, 409600,/);
+    assert.doesNotMatch(schema, /on storage\.objects[^;]*request-photos/);
+  });
+
   test("quota counters are read-only for browsers", async () => {
     const schema = await readFile(schemaUrl, "utf8");
     const migration = await readFile(usageCountersMigrationUrl, "utf8");
@@ -100,6 +113,9 @@ describe("Supabase schema contract", () => {
     const grant = schema.match(/grant insert \(([^)]+)\), update \(([^)]+)\) on profiles to authenticated;/);
     assert.ok(grant, "profiles column grant is missing");
     assert.equal(grant[1], grant[2], "insert and update allowlists should match");
+    // The customer request link card saves these from the browser (see 20261121000000_add_customer_requests.sql).
+    assert.match(grant[1], /\bpublic_slug\b/);
+    assert.match(grant[1], /\brequest_hide_price_range\b/);
     for (const column of SERVER_ONLY_PROFILE_COLUMNS) {
       assert.doesNotMatch(grant[1], new RegExp(`\\b${column}\\b`), column);
     }
