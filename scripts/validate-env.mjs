@@ -37,6 +37,7 @@ const groups = {
   ],
   messaging: [
     "RESEND_API_KEY",
+    "RESEND_FROM_EMAIL",
     "OPS_ALERT_EMAIL",
   ],
   jobs: [

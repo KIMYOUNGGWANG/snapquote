@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js"
 import { Resend } from "resend"
+import { getEmailFrom } from "@/lib/email-from"
 
 type OpsAlertSource = "stripe_webhook" | "stripe_reconcile" | "stripe_billing_webhook" | "payment_link"
 type OpsAlertSeverity = "info" | "warning" | "error"
@@ -79,7 +80,7 @@ async function sendOpsAlertEmail(input: {
     `
 
     const { error } = await resend.emails.send({
-        from: "SnapQuote Ops <onboarding@resend.dev>",
+        from: getEmailFrom("SnapQuote Ops"),
         to: recipients,
         subject,
         html,
