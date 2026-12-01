@@ -101,6 +101,8 @@ Required for billing:
 Required for email and operational alerts:
 
 - `RESEND_API_KEY`
+- `RESEND_FROM_EMAIL` — sender address on a domain verified in Resend (e.g. `no-reply@<your-domain>`).
+  Without it, mail goes from `onboarding@resend.dev`, which Resend only delivers to the account owner.
 - `OPS_ALERT_EMAIL`
 
 Optional but recommended:

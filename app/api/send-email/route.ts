@@ -4,6 +4,7 @@ import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { enforceUsageQuota, recordUsage } from '@/lib/server/usage-quota';
 import { buildEmailWatermarkHtml, buildEmailFooterHtml } from '@/lib/email-watermark';
 import { errorMessage } from "@/lib/unknown-fields"
+import { getEmailFrom } from '@/lib/email-from';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024; // 10MB
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -142,7 +143,7 @@ export async function POST(req: Request) {
         `;
 
         const data = await resend.emails.send({
-            from: 'SnapQuote <onboarding@resend.dev>', // Update with verified domain later
+            from: getEmailFrom(),
             to: [recipientEmail],
             subject: subject || 'Your Estimate from SnapQuote',
             html: htmlContent,
