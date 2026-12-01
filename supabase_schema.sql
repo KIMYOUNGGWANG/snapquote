@@ -298,6 +298,7 @@ create table job_queue (
   status text check (status in ('pending', 'processing', 'completed', 'failed')) default 'pending',
   error_message text,
   scheduled_for timestamp with time zone default timezone('utc'::text, now()) not null,
+  completed_at timestamp with time zone,
   created_at timestamp with time zone default timezone('utc'::text, now()) not null,
   updated_at timestamp with time zone default timezone('utc'::text, now()) not null
 );
@@ -466,6 +467,8 @@ create policy "Users cannot insert jobs directly" on job_queue for insert with c
 
 -- Indexes
 create index idx_job_queue_status_scheduled on job_queue (status, scheduled_for) where status = 'pending';
+-- One job per estimate/task/stage (see migration 20261201090000_schedule_followup_automation.sql).
+create unique index job_queue_dedupe_key on job_queue ((payload->>'estimate_id'), task_type, (coalesce(payload->>'followup_stage', '0'))) where payload ? 'estimate_id';
 create index idx_estimates_followup on estimates (status, last_followed_up_at, created_at) where status = 'sent';
 create index idx_estimates_followup_stage1 on estimates (status, first_followed_up_at, created_at) where status = 'sent';
 create index idx_estimates_followup_stage2 on estimates (status, second_followed_up_at, created_at) where status = 'sent';

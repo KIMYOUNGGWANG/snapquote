@@ -1,7 +1,14 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import {
+    SEND_EMAIL_LIMITS,
+    isValidRecipientEmail,
+    monthPeriodStart,
+    resolvePlanTier,
+    safeReviewLink,
+} from '../_shared/automation-rules.ts'
 
 // This function processes a single job from the job_queue.
-// Triggered manually or by a database webhook.
+// Called by cron-scheduler for each due job (x-job-secret header).
 
 const RESEND_API_KEY = Deno.env.get('RESEND_API_KEY')
 const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
@@ -14,6 +21,9 @@ const CONFIGURED_FROM_ADDRESS = (Deno.env.get('RESEND_FROM_EMAIL') ?? '').trim()
 const EMAIL_FROM = `SnapQuote <${
     /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(CONFIGURED_FROM_ADDRESS) ? CONFIGURED_FROM_ADDRESS : 'onboarding@resend.dev'
 }>`
+const RESEND_TIMEOUT_MS = 15_000
+// Resend returns this 409 while an earlier request with the same Idempotency-Key is still running.
+class RetryLaterError extends Error {}
 
 const supabase = createClient(supabaseUrl, supabaseKey)
 
@@ -28,21 +38,51 @@ function escapeHtml(text: string | undefined | null): string {
         .replace(/'/g, '&#39;')
 }
 
-// Security: Basic email validation
-function isValidEmail(email: string | undefined | null): boolean {
-    if (!email) return false
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    return emailRegex.test(email)
+// Automated mail counts against the same monthly send_email quota as mail sent from the app.
+async function hasEmailQuotaLeft(userId: string): Promise<boolean> {
+    const now = Date.now()
+    const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('plan_tier, stripe_subscription_status, referral_trial_ends_at, referral_bonus_ends_at')
+        .eq('id', userId)
+        .maybeSingle()
+    if (profileError) throw profileError
+
+    const { data: usage, error: usageError } = await supabase
+        .from('usage_counters_monthly')
+        .select('send_email_count')
+        .eq('user_id', userId)
+        .eq('period_start', monthPeriodStart(now))
+        .maybeSingle()
+    if (usageError) throw usageError
+
+    return Number(usage?.send_email_count || 0) < SEND_EMAIL_LIMITS[resolvePlanTier(profile, now)]
 }
 
-function getMonthPeriodStart(): string {
-    const now = new Date()
-    const utcStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-    return utcStart.toISOString().slice(0, 10)
+async function sendWithResend(jobId: string, message: { to: string; subject: string; html: string }): Promise<void> {
+    const response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${RESEND_API_KEY}`,
+            // Same key on every retry of this job, so a send that succeeded but timed out is not sent twice.
+            'Idempotency-Key': `job-${jobId}`,
+        },
+        body: JSON.stringify({ from: EMAIL_FROM, to: [message.to], subject: message.subject, html: message.html }),
+        signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),
+    })
+
+    if (!response.ok) {
+        const detail = await response.text()
+        if (response.status === 409 && detail.includes('concurrent_idempotent_requests')) {
+            throw new RetryLaterError(`Resend is still processing job ${jobId}`)
+        }
+        throw new Error(`Resend API error: ${detail}`)
+    }
 }
 
 async function recordResendUsage(userId: string): Promise<void> {
-    const periodStart = getMonthPeriodStart()
+    const periodStart = monthPeriodStart(Date.now())
 
     const { data: existing, error: existingError } = await supabase
         .from('usage_counters_monthly')
@@ -180,7 +220,19 @@ Deno.serve(async (req: Request) => {
             .eq('id', jobId)
             .eq('status', 'processing')
 
-        // 3. Dispatch based on type
+        // 3. Quota: automated mail uses the same monthly send_email allowance as the app. No retry when over.
+        if (job.user_id && !(await hasEmailQuotaLeft(job.user_id))) {
+            await supabase
+                .from('job_queue')
+                .update({ status: 'failed', error_message: 'quota_exceeded', updated_at: new Date().toISOString() })
+                .eq('id', jobId)
+                .eq('status', 'processing')
+            return new Response(JSON.stringify({ success: true, skipped: true, reason: 'quota_exceeded' }), {
+                headers: { 'Content-Type': 'application/json' },
+            })
+        }
+
+        // 4. Dispatch based on type
         let shouldRecordResendUsage = false
 
         if (job.task_type === 'email_followup') {
@@ -191,7 +243,7 @@ Deno.serve(async (req: Request) => {
             }
 
             // Security: Validate email before sending
-            if (!isValidEmail(client_email)) {
+            if (!isValidRecipientEmail(client_email)) {
                 throw new Error(`Invalid client email: ${client_email}`)
             }
 
@@ -209,23 +261,7 @@ Deno.serve(async (req: Request) => {
                     ? `<p>Hi ${safeName},</p><p>I wanted to send one final follow-up on the estimate from <strong>${safeBusiness}</strong>. If you'd like to proceed, just reply and we can lock in the schedule.</p>`
                     : `<p>Hi ${safeName},</p><p>Just checking in on the estimate I sent over from <strong>${safeBusiness}</strong>. Let me know if you have any questions!</p>`
 
-            const response = await fetch('https://api.resend.com/emails', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${RESEND_API_KEY}`,
-                },
-                body: JSON.stringify({
-                    from: EMAIL_FROM,
-                    to: [client_email],
-                    subject,
-                    html,
-                }),
-            })
-
-            if (!response.ok) {
-                throw new Error(`Resend API error: ${await response.text()}`)
-            }
+            await sendWithResend(jobId, { to: client_email, subject, html })
 
             // Acknowledge send-complete time for follow-up tracking (stage timestamps).
             const estimateId = job.payload?.estimate_id
@@ -260,50 +296,26 @@ Deno.serve(async (req: Request) => {
             }
 
             // Security: Validate email before sending
-            if (!isValidEmail(client_email)) {
+            if (!isValidRecipientEmail(client_email)) {
                 throw new Error(`Invalid client email: ${client_email}`)
             }
 
-            // Security: Escape user-provided content
+            // Security: Escape user-provided content; only https review links become a button.
             const safeName = escapeHtml(client_name)
             const safeBusiness = escapeHtml(business_name)
+            const reviewHref = escapeHtml(safeReviewLink(review_link))
 
-            // Security: Validate review_link is a proper URL
-            let safeReviewLink = ''
-            if (review_link) {
-                try {
-                    const url = new URL(review_link)
-                    if (url.protocol === 'https:' || url.protocol === 'http:') {
-                        safeReviewLink = review_link
-                    }
-                } catch {
-                    // Invalid URL, skip the button
-                }
-            }
-
-            const response = await fetch('https://api.resend.com/emails', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${RESEND_API_KEY}`,
-                },
-                body: JSON.stringify({
-                    from: EMAIL_FROM,
-                    to: [client_email],
-                    subject: `Thank you for choosing ${safeBusiness}!`,
-                    html: `
+            await sendWithResend(jobId, {
+                to: client_email,
+                subject: `Thank you for choosing ${safeBusiness}!`,
+                html: `
                         <p>Hi ${safeName},</p>
                         <p>Thank you for trusting <strong>${safeBusiness}</strong> with your recent project.</p>
                         <p>If you were happy with our work, we'd really appreciate it if you could leave us a quick review. It helps other customers find us!</p>
-                        ${safeReviewLink ? `<p><a href="${safeReviewLink}" style="background-color:#4F46E5;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;display:inline-block;">Leave a Review ⭐</a></p>` : ''}
+                        ${reviewHref ? `<p><a href="${reviewHref}" style="background-color:#4F46E5;color:white;padding:10px 20px;text-decoration:none;border-radius:5px;display:inline-block;">Leave a Review ⭐</a></p>` : ''}
                         <p>Thanks again!</p>
                     `,
-                }),
             })
-
-            if (!response.ok) {
-                throw new Error(`Resend API error (review): ${await response.text()}`)
-            }
 
             shouldRecordResendUsage = true
         }
@@ -312,10 +324,11 @@ Deno.serve(async (req: Request) => {
             await recordResendUsage(job.user_id)
         }
 
-        // 4. Mark as completed
+        // 5. Mark as completed. completed_at is the real send time; cron-scheduler times stage 2 from it.
+        const completedAt = new Date().toISOString()
         await supabase
             .from('job_queue')
-            .update({ status: 'completed' })
+            .update({ status: 'completed', completed_at: completedAt, updated_at: completedAt })
             .eq('id', jobId)
             .eq('status', 'processing')
 
@@ -326,8 +339,21 @@ Deno.serve(async (req: Request) => {
     } catch (error) {
         console.error('Send message error:', error)
 
-        // 5. Update failure - use stored jobId from before the try block
-        if (jobId && hasJobLock) {
+        // 6. Update failure - use stored jobId from before the try block
+        if (jobId && hasJobLock && error instanceof RetryLaterError) {
+            // Resend is still handling this job's earlier request: try again later without using up an attempt.
+            await supabase
+                .from('job_queue')
+                .update({
+                    status: 'pending',
+                    attempt_count: Math.max(0, Number(claimedJob?.attempt_count || 1) - 1),
+                    scheduled_for: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+                    error_message: error.message,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', jobId)
+                .eq('status', 'processing')
+        } else if (jobId && hasJobLock) {
             const message = error instanceof Error ? error.message : 'Unknown error'
             const nowIso = new Date().toISOString()
             const attemptCount = Number(claimedJob?.attempt_count || 0)
