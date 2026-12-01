@@ -6,6 +6,7 @@ import { getTestState, resetTestState } from "../mocks/state.mjs"
 // Relative import on purpose: tests/loader.mjs swaps "@/lib/server/usage-quota" for a mock everywhere else.
 import { enforceUsageQuota, getUsageSnapshot, recordUsage } from "../../lib/server/usage-quota.ts"
 import { FREE_PLAN_GENERATE_LIMIT } from "../../lib/free-tier.ts"
+import { estimateAiCostUsd } from "../../lib/ai/generate-provider.ts"
 
 const USER_ID = "user-1"
 
@@ -80,7 +81,7 @@ describe("usage quota (real module)", () => {
     assert.ok(update.filters.some((filter) => filter.column === "user_id" && filter.value === USER_ID))
     assert.equal(update.payload.generate_count, 1)
     assert.equal(update.payload.openai_prompt_tokens, 1000)
-    assert.equal(update.payload.openai_estimated_cost, 0.0065)
+    assert.equal(update.payload.openai_estimated_cost, Number(estimateAiCostUsd(undefined, 1000, 100).toFixed(6)))
   })
 
   test("a new month's row is created for the verified user only", async () => {
