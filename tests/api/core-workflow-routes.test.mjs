@@ -820,6 +820,7 @@ describe('POST /api/send-email', () => {
     assert.equal(state.usageQuota.enforceCalls.length, 1)
 
     const sendPayload = state.resend.sendCalls[0]
+    assert.equal(sendPayload.from, 'SnapQuote <onboarding@resend.dev>')
     assert.equal(sendPayload.to[0], 'customer@example.com')
     assert.equal(sendPayload.attachments.length, 1)
     assert.ok(sendPayload.html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'))
