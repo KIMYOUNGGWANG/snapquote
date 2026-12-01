@@ -14,47 +14,50 @@ It is built for the jobs where office software usually fails:
 
 ## Current status
 
-As of 2026-03-10, this repository is in "private beta ready" territory.
+As of 2026-12-01 (`main` @ `9441d2c`): private beta. The core loop works end to end —
+capture → AI estimate → PDF → email/SMS → customer approval portal → Stripe payment →
+job completion report with balance payment.
 
-Validated locally:
+Validated locally on 2026-12-01:
 
-- `pnpm lint`
-- `pnpm test`
-- `pnpm test:e2e`
-- `pnpm build`
-- `pnpm start`
-- `pnpm smoke:deploy --base-url=http://127.0.0.1:3000`
+- `pnpm test` — 388 pass / 0 fail
+- `pnpm exec tsc --noEmit` — 0 errors
+- `pnpm lint` — 0 errors
 
-Not yet proven enough for broad paid launch:
+CI (`.github/workflows/test.yml`) runs `pnpm test` only.
 
-- full browser E2E coverage
-- live third-party smoke tests across all integrations
-- production-grade launch playbook
+Blocking a paid launch:
 
-See:
+- Email sender is still `onboarding@resend.dev`; needs a verified domain
+- Site URL fallback points at `snapquote.ai` (PR #23)
+- Plan/usage columns are writable from the browser until PRs #22 and #24 merge
+- No cron schedule is configured in this repo for the automation edge functions and `CRON_SECRET` routes
 
-- [Beta launch readiness](./docs/beta-launch-readiness.md)
-- [Market positioning](./docs/market-positioning.md)
+Full feature, API, and schema inventory: [docs/DEVELOPMENT_STATUS.md](./docs/DEVELOPMENT_STATUS.md)
 
 ## Core workflows
 
-- Voice notes -> transcript -> structured estimate
-- PDF preview and send flow
-- Offline capture with local storage and later sync
-- Payment-ready quotes with Stripe
-- Follow-up and usage controls for paid plans
+- Photo / voice / text capture -> transcript -> structured English estimate
+- PDF preview, download, email and SMS delivery
+- Customer portal (`/q/[token]`): approve or request changes, pay, view completion report
+- Stripe Connect payment links (full, deposit, custom) with server-side payment ledger
+- Job completion report: photos matched to line items by AI, then balance payment link
+- Offline capture with IndexedDB and later sync
+- Subscription plans (Free / Starter / Pro / Team) with monthly usage limits
+- Team workspaces, QuickBooks invoice sync, referrals
 
 ## Tech stack
 
 | Area | Stack |
 | --- | --- |
 | Frontend | Next.js 16, React 18, TypeScript, Tailwind CSS |
-| Local-first | IndexedDB via `idb`, service worker |
-| Backend | Supabase Auth, Postgres, Edge Functions |
-| AI | OpenAI and optional Gemini provider fallback |
-| Documents | `@react-pdf/renderer` |
-| Payments | Stripe + Stripe Connect |
+| Local-first | IndexedDB via `idb`, hand-written service worker (`public/sw.js`) |
+| Backend | Supabase Auth, Postgres + RLS, Storage, Edge Functions |
+| AI | Gemini `gemini-2.5-flash` when `GEMINI_API_KEY` is set, otherwise OpenAI `gpt-4o`; `whisper-1` for voice |
+| Documents | `@react-pdf/renderer` (client-side) |
+| Payments | Stripe Connect (customer payments) + Stripe Billing (subscriptions) |
 | Messaging | Resend and optional Twilio |
+| Integrations | QuickBooks Online |
 
 ## Quick start
 
@@ -101,6 +104,8 @@ Required for billing:
 Required for email and operational alerts:
 
 - `RESEND_API_KEY`
+- `RESEND_FROM_EMAIL` — sender address on a domain verified in Resend (e.g. `no-reply@<your-domain>`).
+  Without it, mail goes from `onboarding@resend.dev`, which Resend only delivers to the account owner.
 - `OPS_ALERT_EMAIL`
 
 Optional but recommended:
@@ -157,31 +162,36 @@ pnpm smoke:deploy --base-url=http://127.0.0.1:3000
 
 ```text
 app/
-  api/                     API routes for AI, billing, messaging, sync, analytics
-  landing/                 Marketing landing page
+  api/                     48 API routes (AI, billing, payments, messaging, portal, team, QuickBooks)
   new-estimate/            Core field quote builder
-  pricing/                 Self-serve pricing page
+  history/                 Saved quotes, payments, completion reports
+  q/[token]/               Public customer portal
+  landing/, pricing/       Marketing and self-serve pricing
 
 components/
-  audio-recorder.tsx       Voice capture UI
+  new-estimate/            Quote builder pieces
+  job-completion/          Completion report flow
+  customer-portal/         Portal UI
   estimate-pdf.tsx         PDF document renderer
-  pdf-preview-modal.tsx    Quote preview and download
 
 lib/
-  db.ts                    IndexedDB stores
-  estimates-storage.ts     Local quote persistence helpers
-  rate-limit.ts            Memory and Upstash rate limiting
-  server/                  Auth, billing, usage quota helpers
+  ai/                      Prompts and provider selection
+  server/                  Auth, usage quota, Stripe, QuickBooks, team helpers
+  db.ts, sync.ts           IndexedDB stores and Supabase sync
+
+supabase/
+  migrations/              Source of truth for the schema
+  functions/               cron-scheduler, send-message
 ```
 
 ## Documentation
 
-- [Product requirements](./PRODUCT_REQUIREMENTS_DOCUMENT.md)
-- [Master specification](./MASTER_SPECIFICATION.md)
-- [Automation expansion PRD](./AUTOMATION_PRD.md)
-- [Development status](./DEVELOPMENT.md)
-- [Beta launch readiness](./docs/beta-launch-readiness.md)
-- [Market positioning](./docs/market-positioning.md)
+`.gitignore` excludes `*.md`, so only these docs are tracked:
+
+- [Development status](./docs/DEVELOPMENT_STATUS.md) — what the code does today
+- [Master specification](./MASTER_SPECIFICATION.md) — product, market, pricing
+- [Lead catcher plan](./docs/LEAD_CATCHER_PLAN.md)
+- [Agent context](./AGENTS.md)
 
 ## License
 
