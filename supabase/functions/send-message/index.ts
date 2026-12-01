@@ -8,6 +8,12 @@ const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
 const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 const JOB_RUNNER_SECRET = Deno.env.get('JOB_RUNNER_SECRET') ?? Deno.env.get('CRON_SECRET') ?? ''
 const DEFAULT_RESEND_COST_USD = 0.001
+// Same rule as lib/email-from.ts (Deno can't import it): onboarding@resend.dev only reaches the Resend
+// account owner, so real customer mail needs RESEND_FROM_EMAIL on a domain verified in Resend.
+const CONFIGURED_FROM_ADDRESS = (Deno.env.get('RESEND_FROM_EMAIL') ?? '').trim()
+const EMAIL_FROM = `SnapQuote <${
+    /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(CONFIGURED_FROM_ADDRESS) ? CONFIGURED_FROM_ADDRESS : 'onboarding@resend.dev'
+}>`
 
 const supabase = createClient(supabaseUrl, supabaseKey)
 
@@ -210,7 +216,7 @@ Deno.serve(async (req: Request) => {
                     'Authorization': `Bearer ${RESEND_API_KEY}`,
                 },
                 body: JSON.stringify({
-                    from: 'SnapQuote <no-reply@snapquote.ai>',
+                    from: EMAIL_FROM,
                     to: [client_email],
                     subject,
                     html,
@@ -282,7 +288,7 @@ Deno.serve(async (req: Request) => {
                     'Authorization': `Bearer ${RESEND_API_KEY}`,
                 },
                 body: JSON.stringify({
-                    from: 'SnapQuote <no-reply@snapquote.ai>',
+                    from: EMAIL_FROM,
                     to: [client_email],
                     subject: `Thank you for choosing ${safeBusiness}!`,
                     html: `
