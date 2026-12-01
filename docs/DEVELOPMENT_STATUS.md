@@ -22,7 +22,7 @@
 | 팀 워크스페이스 | 동작 | 초대·역할, 공유 견적, 편집 세션(claim/heartbeat) |
 | QuickBooks 인보이스 동기화 | 동작 | Pro·Team 전용, production 호스트만 |
 | 추천(Referral) | 동작 | 토큰 발급·추적·보상 클레임 |
-| 자동 후속 연락 (Auto-Pilot) | 일부 | 화면·테이블·edge function은 있으나 저장소 안에 cron 설정 없음 |
+| 자동 후속 연락 (Auto-Pilot) | 운영에서 안 돎 | `cron-scheduler` 미배포, 스케줄·`send-message` 호출 연결 없음 (10장) |
 | 영수증·시간 기록 | 로컬 전용 | IndexedDB에만 저장, 클라우드 동기화 없음 |
 | 앱 UI 다국어 | 거의 없음 | `lib/i18n.ts`(en/es/ko)는 프로필 언어 선택에만 쓰임. 나머지 UI는 영어 고정 |
 
@@ -149,7 +149,10 @@ More 메뉴(`components/more-menu.tsx`): Drafts, Clients, History, Time Tracking
 
 - `supabase/functions/cron-scheduler`: `automations` 설정을 읽어 `sent` 견적(48h/168h 후)과 `paid` 견적에 후속 메일 작업을 `job_queue`에 넣음. `CRON_SECRET` 필요.
 - `supabase/functions/send-message`: `job_queue`를 처리해 Resend로 발송(`no-reply@snapquote.ai`), 실패 시 재시도 예약.
-- **저장소 안에 스케줄 설정이 없어** (`vercel.json`·pg_cron·예약 워크플로 모두 없음). 이 함수들과 `CRON_SECRET` 라우트를 누가 언제 부르는지는 Supabase 대시보드나 외부 스케줄러에서 확인해야 함.
+- **저장소 안에 스케줄 설정이 없어** (`vercel.json`·pg_cron·예약 워크플로 모두 없음).
+- **운영 확인 결과 (2026-12-01, `supabase functions list`)**: 운영 프로젝트에 배포된 함수는 `send-message` 하나이고, 그것도 2026-12-01에 처음 배포(VERSION 1)됐어. `cron-scheduler`는 배포된 적이 없어. 그래서 자동 후속 메일·리뷰 요청은 지금까지 운영에서 한 번도 돌 수 없었어.
+- 파이프라인을 살리려면 세 가지가 필요해: ① `cron-scheduler` 배포 ② 주기 호출(pg_cron + pg_net 또는 외부 스케줄러) ③ `job_queue`에 쌓인 작업마다 `send-message`를 부르는 연결(DB webhook 등). 저장소엔 ③을 하는 코드도 없어.
+- 사용자가 버튼으로 보내는 견적 회수(`/api/quotes/recovery/trigger`)는 이 파이프라인과 별개라 영향 없음.
 
 ## 11. 테스트·CI
 
@@ -182,7 +185,7 @@ More 메뉴(`components/more-menu.tsx`): Drafts, Clients, History, Time Tracking
 
 1. **메일 발신 도메인 미설정**: Next.js 라우트는 `onboarding@resend.dev`(`app/api/send-email/route.ts:145` 등), edge function은 `no-reply@snapquote.ai`. 같은 도메인으로 맞추고 Resend에서 인증해야 실사용 가능.
 2. **사이트 URL 기본값**이 `https://snapquote.ai`(`app/layout.tsx:15`, `robots.ts`, `sitemap.ts`). 우리 도메인이 아님 → PR #23.
-3. **자동화 스케줄**이 저장소 밖에 있거나 없음 (10장).
+3. **자동 후속 연락이 운영에서 안 돎**: `cron-scheduler` 미배포, 스케줄과 `send-message` 호출 연결 없음 (10장).
 4. **영수증·시간 기록**은 기기 하나에만 남음. 폰을 바꾸면 사라짐.
 5. **앱 UI 번역 없음**: 언어 선택은 있지만 실제로 바뀌는 화면이 거의 없음.
 6. **보안 관련 PR 미머지**: #22(profiles 컬럼), #24(사용량 카운터)가 머지되기 전엔 브라우저에서 요금제·사용량 값을 고칠 수 있는 구멍이 있음 (PR 설명 기준).
