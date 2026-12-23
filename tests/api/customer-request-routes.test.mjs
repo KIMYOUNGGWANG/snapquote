@@ -31,6 +31,7 @@ function setServiceEnv() {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co"
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role"
   process.env.RESEND_API_KEY = "re_test"
+  process.env.RESEND_FROM_EMAIL = "no-reply@example.com"
 }
 
 function mockContractor(state, contractor = CONTRACTOR, extra = () => undefined) {
@@ -231,6 +232,7 @@ describe("POST /api/public/requests", () => {
 
     assert.equal(state.resend.sendCalls.length, 1)
     assert.deepEqual(state.resend.sendCalls[0].to, ["joe@example.com"])
+    assert.equal(state.resend.sendCalls[0].from, "SnapQuote <no-reply@example.com>")
     assert.ok(!state.resend.sendCalls[0].html.includes("dana@example.com"), "email should not carry customer contact details")
   })
 
