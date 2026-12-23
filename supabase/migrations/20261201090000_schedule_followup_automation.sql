@@ -4,10 +4,14 @@
 -- Secrets are NOT stored here. Create them once per project in the SQL editor (never in git):
 --   select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
 --   select vault.create_secret('<same value as the CRON_SECRET edge function secret>', 'snapquote_cron_secret');
--- Until both exist, every scheduled run fails visibly in cron.job_run_details instead of doing nothing.
+-- Without them private.invoke_followup_scheduler() raises. With them, an HTTP error from cron-scheduler (not deployed,
+-- or deployed without --no-verify-jwt) still shows as success in cron.job_run_details; check net._http_response.
+--
+-- This migration does NOT start the schedule. Enable it by hand after cron-scheduler is deployed with
+-- --no-verify-jwt and the vault secrets exist (see the end of this file).
 
 -- Do not queue behind a long transaction while holding locks on job_queue.
-set lock_timeout = '5s';
+set local lock_timeout = '5s';
 
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
@@ -43,14 +47,25 @@ begin
       select 1
         from public.job_queue
        where payload ? 'estimate_id'
+         -- The unique index never collides on NULL keys, so JSON-null estimate ids are not duplicates.
+         and payload->>'estimate_id' is not null
        group by payload->>'estimate_id', task_type, coalesce(payload->>'followup_stage', '0')
       having count(*) > 1
     ) as duplicates;
   if duplicate_groups > 0 then
-    raise exception 'job_queue has % duplicate (estimate, task, stage) groups; remove them before applying', duplicate_groups;
+    raise exception 'job_queue has % duplicate (estimate, task, stage) groups; mark the extras failed before applying', duplicate_groups;
   end if;
 end
 $$;
+
+-- No scheduler ever ran in production, so every pending/processing row predates this pipeline. Some may have been
+-- inserted by browsers through the old "Users can insert own job queue" policy with arbitrary recipients. Close them
+-- (kept, not deleted) so the first scheduler run cannot mass-send stale or forged emails.
+update public.job_queue
+   set status = 'failed',
+       error_message = 'closed before automation launch (migration 20261201090000)',
+       updated_at = timezone('utc'::text, now())
+ where status in ('pending', 'processing');
 
 -- One job per estimate, task and stage, so overlapping or retried scheduler runs can never queue a second email.
 create unique index if not exists job_queue_dedupe_key
@@ -115,5 +130,7 @@ $$;
 
 revoke all on function private.invoke_followup_scheduler() from public, anon, authenticated;
 
--- cron.schedule replaces an existing job with the same name, so re-running this file is safe.
-select cron.schedule('snapquote-followup-scheduler', '*/15 * * * *', 'select private.invoke_followup_scheduler();');
+-- Enable by hand in the SQL editor once cron-scheduler is deployed (--no-verify-jwt) and both vault secrets exist.
+-- cron.schedule replaces an existing job with the same name, so running it twice is safe:
+--   select cron.schedule('snapquote-followup-scheduler', '*/15 * * * *', 'select private.invoke_followup_scheduler();');
+-- Stop it with: select cron.unschedule('snapquote-followup-scheduler');

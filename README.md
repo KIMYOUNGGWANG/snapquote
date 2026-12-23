@@ -28,10 +28,13 @@ CI (`.github/workflows/test.yml`) runs `pnpm test` only.
 
 Blocking a paid launch:
 
-- Email sender is still `onboarding@resend.dev`; needs a verified domain
-- Site URL fallback points at `snapquote.ai` (PR #23)
-- Plan/usage columns are writable from the browser until PRs #22 and #24 merge
-- No cron schedule is configured in this repo for the automation edge functions and `CRON_SECRET` routes
+- Production DB is missing every migration after `20261013000000` (checked 2026-12-03 with
+  `supabase migration list --linked`), so the deployed app's request links, walkthroughs and completion
+  reports have no tables, and the plan/usage column protections from PRs #22 and #24 are not live
+- `RESEND_FROM_EMAIL` is set in Vercel and Supabase; the sending domain must be verified in Resend
+- `cron-scheduler` is not deployed. Deploy it with `--no-verify-jwt`, set `CRON_SECRET`, create the two vault
+  secrets, then enable the schedule by hand (commands at the end of
+  `supabase/migrations/20261201090000_schedule_followup_automation.sql`)
 
 Full feature, API, and schema inventory: [docs/DEVELOPMENT_STATUS.md](./docs/DEVELOPMENT_STATUS.md)
 
