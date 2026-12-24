@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { NextResponse } from "next/server"
 import { Resend } from "resend"
 import { customerRequestSchema } from "@/lib/customer-requests"
+import { getEmailFrom } from "@/lib/email-from"
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit"
 import {
     REQUEST_PHOTO_BUCKET,
@@ -112,7 +113,7 @@ export async function POST(request: Request) {
         try {
             // Customer contact details stay out of the email; the contractor opens them in the app.
             const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-                from: "SnapQuote <onboarding@resend.dev>",
+                from: getEmailFrom(),
                 to: [contractor.email],
                 subject: "New customer request on SnapQuote",
                 html: `

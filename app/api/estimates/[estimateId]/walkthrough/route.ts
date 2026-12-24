@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { Resend } from "resend"
+import { getEmailFrom } from "@/lib/email-from"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { requireAuthenticatedUser } from "@/lib/server/route-auth"
 import { createServiceSupabaseClient, ensureProfileExists } from "@/lib/server/stripe-connect"
@@ -90,9 +91,9 @@ export async function POST(request: Request, context: { params: Promise<{ estima
     let sendFailed = false
     try {
         const sent = await new Resend(process.env.RESEND_API_KEY).emails.send({
-            // resend.dev can only deliver to the Resend account owner, so WALKTHROUGH_OPERATOR_EMAIL must be that address
-            // until a domain is verified (same as app/api/send-email).
-            from: "SnapQuote <onboarding@resend.dev>",
+            // Without RESEND_FROM_EMAIL this falls back to resend.dev, which only reaches the Resend account owner,
+            // so WALKTHROUGH_OPERATOR_EMAIL must be that address until the env is set.
+            from: getEmailFrom(),
             to: [operatorEmail],
             subject: `3D preview request: ${estimateNumber || estimateId}${isRetry ? " (resent)" : ""}`,
             html: `

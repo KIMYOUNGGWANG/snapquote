@@ -16,6 +16,7 @@ function setEnv() {
   process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co"
   process.env.SUPABASE_SERVICE_ROLE_KEY = "service_role"
   process.env.RESEND_API_KEY = "re_test"
+  process.env.RESEND_FROM_EMAIL = "no-reply@example.com"
   process.env.WALKTHROUGH_OPERATOR_EMAIL = "ops@example.test"
   process.env.CRON_SECRET = "cron_test"
 }
@@ -57,6 +58,7 @@ describe("contractor walkthrough request", () => {
     assert.equal(state.resend.sendCalls.length, 1)
     const email = state.resend.sendCalls[0]
     assert.deepEqual(email.to, ["ops@example.test"])
+    assert.equal(email.from, "SnapQuote <no-reply@example.com>")
     assert.match(email.html, /White shaker cabinets/)
     assert.equal(email.attachments.length, 1)
     assert.equal(email.attachments[0].filename, "before-1.jpg")
