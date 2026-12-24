@@ -3095,17 +3095,19 @@ function NewEstimatePageContent() {
                 />
             )}
 
-            {/* Excel Import Modal */}
-            <ExcelImportModal
-                isOpen={isExcelModalOpen}
-                onClose={() => setIsExcelModalOpen(false)}
-                onImport={handleExcelImport}
-            />
+            {/* Lazy modals mount only when opened: a chunk still loading when the signal drops would crash the whole page. */}
+            {isExcelModalOpen && (
+                <ExcelImportModal
+                    isOpen
+                    onClose={() => setIsExcelModalOpen(false)}
+                    onImport={handleExcelImport}
+                />
+            )}
 
             {/* Receipt Scanner Modal */}
-            {estimate && (
+            {estimate && isReceiptScannerOpen && (
                 <ReceiptScanner
-                    isOpen={isReceiptScannerOpen}
+                    isOpen
                     onClose={() => setIsReceiptScannerOpen(false)}
                     onManualEntry={openManualEntry}
                     onSuccess={handleReceiptParsed}
