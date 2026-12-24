@@ -362,7 +362,7 @@ test.describe("Payment link flow", () => {
 
         await page.goto("/new-estimate")
         await page.getByTestId("skip-to-manual-entry").click()
-        await page.getByTestId("job-description-input").fill("Upgrade electrical panel.")
+        await page.getByTestId("job-description-input").fill("Replace old electrical panel under the stairs, 4 hours labor.")
         await page.getByTestId("generate-estimate-button").click()
 
         await expect(page.getByTestId("estimate-draft-title")).toHaveText("Estimate Draft")
@@ -843,7 +843,7 @@ test.describe("History page", () => {
 
         await page.goto("/new-estimate")
         await page.getByTestId("skip-to-manual-entry").click()
-        await page.getByTestId("job-description-input").fill("Install a service disconnect and label the panel.")
+        await page.getByTestId("job-description-input").fill("Install a service disconnect on the existing panel, 3 hours labor.")
         await page.getByTestId("generate-estimate-button").click()
 
         await expect(page.getByTestId("estimate-draft-title")).toHaveText("Estimate Draft")
