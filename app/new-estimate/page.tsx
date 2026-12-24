@@ -1,11 +1,11 @@
 "use client"
 
 import { Suspense, useState, useRef, useEffect, useCallback, useMemo } from "react"
-import { AlertTriangle, ArrowRight, Camera, CheckCircle2, ClipboardList, CreditCard, Download, Eye, FileText, Link as LinkIcon, Loader2, LogIn, Mail, MapPin, MessageSquare, Mic, PenTool, Phone, RefreshCw, Save, Share2, SlidersHorizontal, Sparkles, Users, X } from "lucide-react"
+import dynamic from "next/dynamic"
+import { CheckCircle2, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { Input } from "@/components/ui/input"
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { CardHeader } from "@/components/ui/card"
 import { FreeTierQuotaBanner } from "@/components/free-tier-quota-banner"
 import { ClientLoadDialog } from "@/components/new-estimate/client-load-dialog"
 import { EstimateLineItemsEditor } from "@/components/new-estimate/estimate-line-items-editor"
@@ -15,17 +15,14 @@ import {
     UpsellOptionsCard,
 } from "@/components/new-estimate/result-assist-panels"
 import { TeamEstimateStatusCard } from "@/components/new-estimate/team-estimate-status-card"
-import Image from "next/image"
-import NextLink from "next/link"
-import dynamic from "next/dynamic"
 import { useRouter, useSearchParams } from "next/navigation"
-import { saveEstimate, generateEstimateNumber, getProfile, saveProfile, getEstimates, updateEstimate } from "@/lib/estimates-storage"
+import { saveEstimate, generateEstimateNumber, getProfile, getEstimates, updateEstimate } from "@/lib/estimates-storage"
 import { savePendingAudio, getUnprocessedAudio, deletePendingAudio, getPriceList, getClients, learnFromSentEstimate, type Client } from "@/lib/db"
 import type { BusinessInfo, EstimateItem, EstimateSection, LocalEstimate } from "@/lib/estimates-storage"
 import { countryForStateProvince } from "@/lib/profile-validation"
-import { normalizeCategory, normalizeEstimateItem, normalizeEstimatePayload, normalizeUnit, toSafeNumber, type EstimateDraft } from "@/lib/estimates/normalize"
+import { normalizeEstimateItem, normalizeEstimatePayload, toSafeNumber } from "@/lib/estimates/normalize"
 import { getAllItemsFromEstimate, lineTotal } from "@/lib/estimates/math"
-import { countEditedLines, enforcePriceListPricing, formatPriceListForAI, getLearnableItems, selectPriceListForAI, wasEstimateAlreadySent, withoutPriceTbdMarker } from "@/lib/price-memory"
+import { countEditedLines, enforcePriceListPricing, formatPriceListForAI, getLearnableItems, selectPriceListForAI, wasEstimateAlreadySent } from "@/lib/price-memory"
 import { dismissToasts, toast } from "@/components/toast"
 import { trackAnalyticsEvent } from "@/lib/analytics"
 import { withAuthHeaders } from "@/lib/auth-headers"
@@ -63,456 +60,73 @@ import {
     getCustomerPortalEstimateUpdates,
     maybeCreateCustomerPortalLinkForEstimate,
 } from "@/lib/customer-portal-client"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
+import { useEstimateLineItems } from "@/hooks/use-estimate-line-items"
+import { getScopeReadiness } from "@/lib/estimates/scope-readiness"
+import { QuotaIssueCard } from "@/components/new-estimate/quota-issue-card"
+import { GenerationIssueCard } from "@/components/new-estimate/generation-issue-card"
+import { RevisionContextCard } from "@/components/new-estimate/revision-context-card"
+import { ClientContextCard } from "@/components/new-estimate/client-context-card"
+import { InputCapturePanel } from "@/components/new-estimate/input-capture-panel"
+import { InputWorkflowPanel } from "@/components/new-estimate/input-workflow-panel"
+import { VerifyDetailsStep } from "@/components/new-estimate/verify-details-step"
+import { ResultQuickActions } from "@/components/new-estimate/result-quick-actions"
+import { ScopeConfidenceCard } from "@/components/new-estimate/scope-confidence-card"
+import { ResultClientCard } from "@/components/new-estimate/result-client-card"
+import { PaymentLinkCard } from "@/components/new-estimate/payment-link-card"
+import { HandoffActionsCard } from "@/components/new-estimate/handoff-actions-card"
+import {
+    type ApprovalLinkStatus,
+    CAPTURE_INTENT_COPY,
+    type CaptureIntent,
+    type CustomerRevisionContext,
+    type Estimate,
+    type EstimateResumeIntent,
+    type GenerateWorkflow,
+    type GenerationIssue,
+    PHOTO_ESTIMATE_PRO_TIERS,
+    type PdfDeliveryIssue,
+    type ProjectType,
+    type QuotaIssue,
+    type ScopeGuidancePrompt,
+    type SourceLanguage,
+    type Step,
+    UNSENT_CAPTURE_DRAFT_KEY,
+    UNSENT_CAPTURE_DRAFT_MAX_AGE_MS,
+    type UnsentCaptureDraft,
+    buildCaptureNarrative,
+    buildGenerationIssue,
+    buildPdfDeliveryIssue,
+    dataUrlToFile,
+    formatRevisionRequestDate,
+    getCaptureResumePhotoContext,
+    getCaptureResumeText,
+    getCustomerRevisionContextFromDraft,
+    getDraftAttachmentPhotos,
+    getDraftOriginalTranscript,
+    getDraftScopeAssumptionsConfirmedAt,
+    getEffectiveCustomerPaymentLink,
+    getErrorMessage,
+    getQuotaIssue,
+    getRecordString,
+    isCaptureOnlyDraftRecord,
+    isShareCanceledError,
+    parseCaptureIntent,
+    parseGenerateWorkflow,
+    parseProjectType,
+    parseSourceLanguage,
+    scrollElementIntoBottomSafeView,
+} from "@/lib/estimates/composer"
+
+
 const PaymentOptionModal = dynamic(() => import("@/components/payment-option-modal").then(mod => mod.PaymentOptionModal), { ssr: false })
-import { AudioRecorder } from "@/components/audio-recorder"
 const PDFPreviewModal = dynamic(() => import("@/components/pdf-preview-modal").then(mod => mod.PDFPreviewModal), { ssr: false })
 const EmailModal = dynamic(() => import("@/components/email-modal").then(mod => mod.EmailModal), { ssr: false })
 const SmsModal = dynamic(() => import("@/components/sms-modal").then(mod => mod.SmsModal), { ssr: false })
 const ExcelImportModal = dynamic(() => import("@/components/excel-import-modal").then(mod => mod.ExcelImportModal), { ssr: false })
 const ReceiptScanner = dynamic(() => import("@/components/receipt-scanner").then(mod => mod.ReceiptScanner), { ssr: false })
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 const SignaturePad = dynamic(() => import("@/components/signature-pad").then(mod => mod.SignaturePad), { ssr: false })
-import { cn } from "@/lib/utils"
-
-type Estimate = EstimateDraft
-
-type CustomerRevisionContext = {
-    originalEstimateId?: string
-    originalEstimateNumber?: string
-    requestedAt?: string
-    customerName?: string
-    customerEmail?: string
-    note?: string
-}
-
-type EstimateResumeIntent = "payment-link" | "referral-invite" | "approval-link"
-type ApprovalLinkStatus = "included" | "signin" | "offline" | "saving"
-type QuotaIssueMetric = "generate" | "transcribe" | "send_email"
-
-type QuotaIssue = {
-    metric: QuotaIssueMetric
-    title: string
-    message: string
-    toastMessage: string
-}
-
-type GenerationIssue = {
-    title: string
-    message: string
-    actionHref?: string
-    actionLabel?: string
-}
-
-type PdfDeliveryIssue = {
-    kind: "share" | "download" | "sent_status"
-    title: string
-    message: string
-}
-
-type ReceiptScanResult = {
-    items: Array<{
-        id?: string
-        description?: string
-        quantity?: number
-        unit_price?: number
-        total?: number
-        confidence_score?: number
-    }>
-    warnings: string[]
-}
-
-function getOptionalString(value: unknown): string | undefined {
-    return typeof value === "string" && value.trim() ? value.trim() : undefined
-}
-
-function getEffectiveCustomerPaymentLink(paymentLink: string | null, businessProfile?: BusinessInfo): string {
-    return paymentLink?.trim() || businessProfile?.payment_link?.trim() || ""
-}
-
-function getQuotaIssue(metric: QuotaIssueMetric): QuotaIssue {
-    if (metric === "transcribe") {
-        return {
-            metric,
-            title: "Voice quota reached",
-            message: "Your field notes are still saved here. Upgrade from Pricing to process more recordings this month, or type the scope manually and keep moving.",
-            toastMessage: "Monthly voice quota reached. Your capture is still saved.",
-        }
-    }
-
-    if (metric === "send_email") {
-        return {
-            metric,
-            title: "Email quota reached",
-            message: "The estimate is still available. Upgrade from Pricing to send more PDF emails this month, or download the PDF and send it manually.",
-            toastMessage: "Monthly email quota reached. Download the PDF or upgrade to keep sending.",
-        }
-    }
-
-    return {
-        metric,
-        title: "AI draft quota reached",
-        message: "Your capture is still saved in the composer. Upgrade from Pricing for more AI drafts this month, or save the field capture and finish later.",
-        toastMessage: "Monthly AI generation quota reached. Your capture is still saved.",
-    }
-}
-
-function buildGenerationIssue(message: string): GenerationIssue {
-    const normalizedMessage = message.toLowerCase()
-
-    if (normalizedMessage.includes("network") || normalizedMessage.includes("fetch")) {
-        return {
-            title: "AI draft paused by connection",
-            message: "Your field notes and photos are still here. Reconnect and try again, or save the capture to Drafts before leaving.",
-        }
-    }
-
-    if (normalizedMessage.includes("photo estimate") || normalizedMessage.includes("pro or team")) {
-        return {
-            title: "Photo Estimate is not available yet",
-            message: "Your photos and notes are still in the composer. Open Pricing to unlock Photo Estimate, retry with the right plan, or switch to manual line entry.",
-            actionHref: "/pricing?source=photo_estimate_generation",
-            actionLabel: "Open Pricing",
-        }
-    }
-
-    return {
-        title: "AI draft did not finish",
-        message: "Your field capture is still in the composer. Retry the AI draft, save it to Drafts, or switch to manual line entry.",
-    }
-}
-
-function buildPdfDeliveryIssue(kind: PdfDeliveryIssue["kind"]): PdfDeliveryIssue {
-    if (kind === "sent_status") {
-        return {
-            kind,
-            title: "PDF prepared, but status was not saved",
-            message: "The customer PDF was prepared. Retry sharing to mark the estimate sent, or download the PDF and send it manually before leaving.",
-        }
-    }
-
-    if (kind === "download") {
-        return {
-            kind,
-            title: "PDF download did not finish",
-            message: "The estimate is still here. Retry the PDF download, preview it, or keep editing the quote before trying again.",
-        }
-    }
-
-    return {
-        kind,
-        title: "PDF share did not finish",
-        message: "The customer PDF was built, but the share step did not complete. Retry sharing or download the PDF and send it manually.",
-    }
-}
-
-function getCustomerRevisionContextFromDraft(draft: Record<string, unknown>): CustomerRevisionContext | null {
-    const rawContext = draft.revisionContext
-    if (!rawContext || typeof rawContext !== "object" || Array.isArray(rawContext)) return null
-
-    const context = rawContext as Record<string, unknown>
-    const revisionContext: CustomerRevisionContext = {
-        originalEstimateId: getOptionalString(context.originalEstimateId),
-        originalEstimateNumber: getOptionalString(context.originalEstimateNumber),
-        requestedAt: getOptionalString(context.requestedAt),
-        customerName: getOptionalString(context.customerName),
-        customerEmail: getOptionalString(context.customerEmail),
-        note: getOptionalString(context.note),
-    }
-
-    return Object.values(revisionContext).some(Boolean) ? revisionContext : null
-}
-
-function getDraftAttachments(draft: Record<string, unknown>): Record<string, unknown> | null {
-    if (!draft.attachments || typeof draft.attachments !== "object" || Array.isArray(draft.attachments)) return null
-    return draft.attachments as Record<string, unknown>
-}
-
-function getDraftAttachmentPhotos(draft: Record<string, unknown>): string[] {
-    const attachments = getDraftAttachments(draft)
-    if (!attachments || !Array.isArray(attachments.photos)) return []
-    return attachments.photos.filter((photo): photo is string => typeof photo === "string" && photo.trim().length > 0)
-}
-
-function getDraftOriginalTranscript(draft: Record<string, unknown>): string {
-    const attachments = getDraftAttachments(draft)
-    return typeof attachments?.originalTranscript === "string" ? attachments.originalTranscript.trim() : ""
-}
-
-function getDraftScopeAssumptionsConfirmedAt(draft: Record<string, unknown>): string | null {
-    const attachments = getDraftAttachments(draft)
-    if (typeof attachments?.scopeAssumptionsConfirmedAt !== "string") return null
-
-    const confirmedAt = attachments.scopeAssumptionsConfirmedAt.trim()
-    return confirmedAt ? confirmedAt : null
-}
-
-function hasDraftLineItems(draft: Record<string, unknown>): boolean {
-    if (Array.isArray(draft.items) && draft.items.length > 0) return true
-    if (!Array.isArray(draft.sections)) return false
-
-    return draft.sections.some((section) => {
-        if (!section || typeof section !== "object" || Array.isArray(section)) return false
-        const items = (section as Record<string, unknown>).items
-        return Array.isArray(items) && items.length > 0
-    })
-}
-
-function isCaptureOnlyDraftRecord(draft: Record<string, unknown>): boolean {
-    const status = typeof draft.status === "string" ? draft.status : "draft"
-    if (status !== "draft") return false
-    if (hasDraftLineItems(draft)) return false
-    if (toSafeNumber(draft.totalAmount) > 0) return false
-
-    const summaryNote = typeof draft.summary_note === "string" ? draft.summary_note.trim() : ""
-    return Boolean(summaryNote || getDraftOriginalTranscript(draft) || getDraftAttachmentPhotos(draft).length > 0)
-}
-
-function getCaptureResumeText(draft: Record<string, unknown>): string {
-    const originalTranscript = getDraftOriginalTranscript(draft)
-    if (originalTranscript) return originalTranscript
-
-    return typeof draft.summary_note === "string" ? draft.summary_note.trim() : ""
-}
-
-function getCaptureResumePhotoContext(draft: Record<string, unknown>): string {
-    if (typeof draft.summary_note !== "string") return ""
-
-    const match = draft.summary_note.match(/(?:^|\n)Photo context:\s*([^\n]+)/i)
-    return match?.[1]?.trim() || ""
-}
-
-function buildCaptureNarrative(notes: string, photoContext: string): string {
-    const trimmedNotes = notes.trim()
-    const trimmedPhotoContext = photoContext.trim()
-    if (!trimmedPhotoContext) return trimmedNotes
-
-    const photoContextLine = `Photo context: ${trimmedPhotoContext}`
-    if (!trimmedNotes) return photoContextLine
-    if (trimmedNotes.toLowerCase().includes(photoContextLine.toLowerCase())) return trimmedNotes
-
-    return `${trimmedNotes}\n\n${photoContextLine}`
-}
-
-function dataUrlToFile(dataUrl: string, index: number): File | null {
-    if (typeof File === "undefined" || typeof atob === "undefined") return null
-
-    const [header, payload] = dataUrl.split(",")
-    const mimeMatch = header?.match(/^data:([^;]+);base64$/)
-    if (!mimeMatch || !payload) return null
-
-    try {
-        const mimeType = mimeMatch[1] || "image/jpeg"
-        const binary = atob(payload)
-        const bytes = new Uint8Array(binary.length)
-        for (let i = 0; i < binary.length; i += 1) {
-            bytes[i] = binary.charCodeAt(i)
-        }
-        const extension = mimeType.split("/")[1] || "jpg"
-        return new File([bytes], `saved-site-photo-${index + 1}.${extension}`, {
-            type: mimeType,
-            lastModified: Date.now(),
-        })
-    } catch {
-        return null
-    }
-}
-
-function formatRevisionRequestDate(value?: string): string {
-    if (!value) return ""
-
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return ""
-
-    return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-}
-
-type Step = "input" | "transcribing" | "verifying" | "generating" | "result"
-type SourceLanguage = "auto" | "en" | "es" | "ko"
-type GenerateWorkflow = "standard" | "photo_estimate"
-type CaptureIntent = "voice" | "photos" | "type"
-type ProjectType = "residential" | "commercial"
-type ScopeGuidancePrompt = {
-    id: "work" | "cost" | "site"
-    label: string
-    title: string
-    helper: string
-    template: string
-}
-
-type UnsentCaptureDraft = {
-    version: 1
-    updatedAt: string
-    captureIntent: CaptureIntent
-    transcribedText: string
-    photoContext: string
-    generateWorkflow: GenerateWorkflow
-    sourceLanguage: SourceLanguage
-    projectType: ProjectType
-    clientName: string
-    clientAddress: string
-    clientEmail: string
-    clientPhone: string
-    clientNotes: string
-    clientDetailsOpen: boolean
-}
-
-const SOURCE_LANGUAGE_OPTIONS: Array<{ value: SourceLanguage; label: string; hint: string }> = [
-    { value: "auto", label: "Auto", hint: "Detect mixed site language" },
-    { value: "es", label: "Spanish Beta", hint: "Best for Spanish field notes" },
-    { value: "ko", label: "Korean", hint: "Translate Korean job notes" },
-    { value: "en", label: "English", hint: "Clean up English shorthand" },
-]
-const SOURCE_LANGUAGE_EXAMPLES: Record<SourceLanguage, string> = {
-    auto: "\"Cambio la llave angular under the sink, check leak around the P-trap, then test water pressure.\"",
-    es: "\"Cambio la llave angular debajo del lavamanos, arreglo la fuga en el desague y reviso la presion del agua.\"",
-    ko: "\"싱크대 아래 앵글밸브 교체하고 배수 누수 잡고 수압 테스트합니다.\"",
-    en: "\"Replace the angle stop under the sink, fix the drain leak, and pressure-test the line.\"",
-}
-const PHOTO_ESTIMATE_PRO_TIERS = new Set(["pro", "team"])
-const UNSENT_CAPTURE_DRAFT_KEY = "snapquote_unsent_capture_draft"
-const UNSENT_CAPTURE_DRAFT_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 3
-const SCOPE_ACTION_PATTERN = /\b(replace|install|repair|fix|remove|add|test|inspect|service|clean|paint|wire|plumb|frame|patch|seal|mount|connect|diagnos(?:e|is))\b/i
-const SCOPE_MATERIAL_PATTERN = /\b(material|part|labor|hour|hr|valve|pipe|wire|fixture|panel|paint|drywall|tile|cartridge|assembly|permit|cleanup|haul|disposal|trim|shutoff|drain|breaker|outlet)\b/i
-const SCOPE_CONDITION_PATTERN = /\b(leak\w*|damage|access|under|behind|ceiling|crawl|attic|pressure|height|old|existing|photo|condition|customer|request|around|area|before|after)\b/i
-const SCOPE_GUIDANCE_PROMPTS: Record<ScopeGuidancePrompt["id"], ScopeGuidancePrompt> = {
-    work: {
-        id: "work",
-        label: "Add work",
-        title: "Work to perform",
-        helper: "Name the repair, install, test, or cleanup.",
-        template: "Work to perform: ",
-    },
-    cost: {
-        id: "cost",
-        label: "Add cost drivers",
-        title: "Materials or labor",
-        helper: "List parts, labor hours, finish level, or owner-supplied items.",
-        template: "Materials/labor: ",
-    },
-    site: {
-        id: "site",
-        label: "Add site context",
-        title: "Site conditions",
-        helper: "Add access, location, measurements, damage, or hidden conditions.",
-        template: "Site/context: ",
-    },
-}
-const CAPTURE_INTENT_COPY: Record<CaptureIntent, { eyebrow: string; title: string; description: string; status: string }> = {
-    voice: {
-        eyebrow: "Voice scope",
-        title: "Record it while you are still on site.",
-        description: "Start with a spoken scope, then add notes or photos before SnapQuote drafts the customer-ready estimate.",
-        status: "Voice-first capture",
-    },
-    photos: {
-        eyebrow: "Photo scope",
-        title: "Attach jobsite photos before the details fade.",
-        description: "Start with site shots, then add a short note so SnapQuote has the visible conditions and the trade context.",
-        status: "Photo-first capture",
-    },
-    type: {
-        eyebrow: "Typed scope",
-        title: "Type the rough scope.",
-        description: "Start with shorthand, customer requests, or materials. SnapQuote turns it into a professional draft.",
-        status: "Typed notes capture",
-    },
-}
-
-function isShareCanceledError(error: unknown) {
-    return Boolean(
-        error
-        && typeof error === "object"
-        && "name" in error
-        && (error as { name?: unknown }).name === "AbortError"
-    )
-}
-
-function scrollElementIntoBottomSafeView(
-    element: Element | null,
-    options: { behavior?: ScrollBehavior; block?: "start" | "center"; topInset?: number } = {}
-) {
-    if (!(element instanceof HTMLElement)) return
-
-    const behavior = options.behavior ?? "smooth"
-    const block = options.block ?? "start"
-    const topInset = options.topInset ?? 16
-    const bottomGap = 12
-    const bottomNav = document.querySelector<HTMLElement>('[data-testid="bottom-navigation"]')
-    const bottomNavTop = bottomNav?.getBoundingClientRect().top ?? window.innerHeight
-    const targetBox = element.getBoundingClientRect()
-    const availableHeight = Math.max(0, bottomNavTop - topInset - bottomGap)
-    const targetTop = targetBox.top + window.scrollY
-    const shouldCenter = block === "center" && targetBox.height < availableHeight
-    const top = shouldCenter
-        ? targetTop - topInset - (availableHeight - targetBox.height) / 2
-        : targetTop - topInset
-
-    window.scrollTo({
-        top: Math.max(0, top),
-        behavior,
-    })
-}
-
-function parseCaptureIntent(value: string | null): CaptureIntent | null {
-    if (value === "voice" || value === "photos" || value === "type") return value
-    return null
-}
-
-function parseSourceLanguage(value: unknown): SourceLanguage {
-    if (value === "auto" || value === "en" || value === "es" || value === "ko") return value
-    return "auto"
-}
-
-function parseGenerateWorkflow(value: unknown): GenerateWorkflow {
-    return value === "photo_estimate" ? "photo_estimate" : "standard"
-}
-
-function parseProjectType(value: unknown): ProjectType {
-    return value === "commercial" ? "commercial" : "residential"
-}
-
-function getRecordString(record: Record<string, unknown>, key: string): string {
-    const value = record[key]
-    return typeof value === "string" ? value : ""
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-    if (error instanceof Error) return error.message || fallback
-    if (error && typeof error === "object" && "message" in error) {
-        const message = (error as { message?: unknown }).message
-        if (typeof message === "string" && message.trim()) return message
-    }
-    return fallback
-}
-
-function updateEstimateItemField(
-    item: EstimateItem,
-    field: keyof EstimateItem,
-    value: string | number | boolean
-): EstimateItem {
-    if (field === "description") return { ...item, description: String(value) }
-    if (field === "notes") return { ...item, notes: String(value) }
-    if (field === "id") return { ...item, id: String(value) }
-    if (field === "category") return { ...item, category: normalizeCategory(value) }
-    if (field === "unit") return { ...item, unit: normalizeUnit(value) }
-    if (field === "is_value_add") return { ...item, is_value_add: Boolean(value) }
-
-    const numericValue = Number(value)
-    if (field === "itemNumber") return { ...item, itemNumber: numericValue }
-    if (field === "quantity") {
-        const nextItem = { ...item, quantity: numericValue }
-        return { ...nextItem, total: nextItem.quantity * nextItem.unit_price }
-    }
-    if (field === "unit_price") {
-        // A priced line is no longer "Price TBD"; dropping the marker also lets it be learned into the price list.
-        const description = numericValue > 0 ? withoutPriceTbdMarker(item.description) : item.description
-        const nextItem = { ...item, description, unit_price: numericValue }
-        return { ...nextItem, total: nextItem.quantity * nextItem.unit_price }
-    }
-    if (field === "total") return { ...item, total: numericValue }
-
-    return item
-}
 
 function NewEstimatePageContent() {
     const router = useRouter()
@@ -624,78 +238,21 @@ function NewEstimatePageContent() {
     const hasInvalidDeliveryContactValue = Boolean(
         (trimmedClientEmail && !hasEmailDeliveryContact) || (trimmedClientPhone && !hasSmsDeliveryContact)
     )
-    const trimmedScopeText = transcribedText.trim()
-    const trimmedPhotoContext = photoContext.trim()
     const captureNarrative = buildCaptureNarrative(transcribedText, photoContext)
-    const combinedScopeText = [trimmedScopeText, trimmedPhotoContext].filter(Boolean).join(" ")
-    const scopeWordCount = combinedScopeText ? combinedScopeText.split(/\s+/).filter(Boolean).length : 0
-    const scopeTextLength = combinedScopeText.length
-    const hasPhotoScope = images.length > 0
-    const hasScopeWorkAction = SCOPE_ACTION_PATTERN.test(combinedScopeText) || scopeTextLength >= 40
-    const hasScopeMaterialOrLabor = SCOPE_MATERIAL_PATTERN.test(combinedScopeText) || scopeWordCount >= 12 || hasPhotoScope
-    const hasScopeSiteContext = SCOPE_CONDITION_PATTERN.test(combinedScopeText) || scopeWordCount >= 18 || hasPhotoScope
-    const scopeDetailScore = [hasScopeWorkAction, hasScopeMaterialOrLabor, hasScopeSiteContext].filter(Boolean).length
-    const scopeDetailStatusLabel = !canGenerateEstimate
-        ? "Needs scope"
-        : scopeDetailScore >= 3
-            ? "Quote-ready scope"
-            : scopeDetailScore >= 2
-                ? "Good start"
-                : "Thin scope"
-    const scopeDetailStatusClassName = !canGenerateEstimate
-        ? "text-amber-200"
-        : scopeDetailScore >= 3
-            ? "text-emerald-200"
-            : scopeDetailScore >= 2
-                ? "text-blue-200"
-                : "text-amber-200"
-    const missingScopeDetailLabel = !canGenerateEstimate
-        ? activeCaptureIntent === "photos" ? "Add photos or rough notes" : "Start with the work requested"
-        : !hasScopeWorkAction
-            ? "work to perform"
-            : !hasScopeMaterialOrLabor
-                ? "materials or labor"
-                : !hasScopeSiteContext
-                    ? "site context"
-                    : "Ready for AI draft"
-    const scopeDetailHelper = !canGenerateEstimate
-        ? missingScopeDetailLabel
-        : scopeDetailScore >= 3
-            ? "Scope has work, cost drivers, and site context."
-            : `Add ${missingScopeDetailLabel} for a cleaner draft.`
-    const scopeDetailMessage = scopeDetailScore >= 3 ? "Ready for AI draft." : scopeDetailHelper
-    const scopeDetailQuickHelper = !canGenerateEstimate
-        ? "Type notes."
-        : scopeDetailScore >= 3
-            ? "Ready."
-            : !hasScopeWorkAction
-                ? "Add work."
-                : !hasScopeMaterialOrLabor
-                    ? "Add cost."
-                    : "Add site."
-    const scopeReadinessLabel = canGenerateEstimate
-        ? "Scope ready"
-        : activeCaptureIntent === "photos"
-            ? "Add photos or notes"
-            : activeCaptureIntent === "type"
-                ? "Add rough scope"
-                : "Record or type scope"
-    const scopeGuidancePrompts = useMemo(() => {
-        if (!canGenerateEstimate || scopeDetailScore >= 3) return []
-
-        const prompts: ScopeGuidancePrompt[] = []
-        if (!hasScopeWorkAction) prompts.push(SCOPE_GUIDANCE_PROMPTS.work)
-        if (!hasScopeMaterialOrLabor) prompts.push(SCOPE_GUIDANCE_PROMPTS.cost)
-        if (!hasScopeSiteContext) prompts.push(SCOPE_GUIDANCE_PROMPTS.site)
-
-        return prompts.slice(0, 2)
-    }, [
-        canGenerateEstimate,
-        hasScopeMaterialOrLabor,
-        hasScopeSiteContext,
-        hasScopeWorkAction,
+    const {
         scopeDetailScore,
-    ])
+        scopeDetailStatusLabel,
+        scopeDetailStatusClassName,
+        scopeDetailMessage,
+        scopeDetailQuickHelper,
+        scopeReadinessLabel,
+        scopeGuidancePrompts,
+    } = useMemo(() => getScopeReadiness({
+        scopeText: transcribedText,
+        photoContext,
+        photoCount: images.length,
+        captureIntent: activeCaptureIntent,
+    }), [activeCaptureIntent, images.length, photoContext, transcribedText])
     const clientReadinessLabel = hasClientContext ? trimmedClientName : "Client later"
     const deliveryReadinessLabel = hasDeliveryContact ? "Delivery ready" : "Before sending"
     const hasInputCaptureDraftContent = Boolean(
@@ -743,167 +300,29 @@ function NewEstimatePageContent() {
     const generateCtaLabel = hasClientContext ? `Generate for ${trimmedClientName}` : "Generate Estimate"
     const shouldShowInlineClientGenerate = hasClientContext && canGenerateEstimate && generateWorkflow === "standard"
     const clientInputContextCard = hasClientContext ? (
-        <div
-            className={cn(
-                "rounded-lg border p-3",
-                hasDeliveryContact
-                    ? "border-emerald-300/25 bg-emerald-400/10"
-                    : "border-amber-300/25 bg-amber-400/10"
-            )}
-            data-testid="input-client-context-card"
-        >
-            <div className="flex items-start gap-3">
-                <div
-                    className={cn(
-                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
-                        hasDeliveryContact
-                            ? "border-emerald-300/30 bg-emerald-400/10 text-emerald-100"
-                            : "border-amber-300/30 bg-amber-400/10 text-amber-100"
-                    )}
-                >
-                    <Users className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <p className="min-w-0 truncate text-sm font-semibold text-white">
-                            {trimmedClientName}
-                        </p>
-                        <span
-                            className={cn(
-                                "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-                                hasDeliveryContact
-                                    ? "bg-emerald-300/15 text-emerald-100"
-                                    : "bg-amber-300/15 text-amber-100"
-                            )}
-                        >
-                            {hasDeliveryContact ? "Delivery ready" : "Needs contact"}
-                        </span>
-                    </div>
-                    <p className="mt-1 text-xs leading-5 text-slate-300">
-                        {canGenerateEstimate ? "Scope is ready. Generate the customer draft next." : "Add rough scope next, then generate the customer draft."}
-                    </p>
-                    {shouldShowInlineClientGenerate ? (
-                        <Button
-                            type="button"
-                            size="sm"
-                            className="mt-3 h-10 w-full min-w-0 justify-between overflow-hidden rounded-lg px-3 text-sm font-semibold sm:w-auto sm:max-w-full"
-                            onClick={handleGenerateEstimate}
-                            data-testid="input-client-generate-button"
-                        >
-                            <span className="min-w-0 truncate">{generateCtaLabel}</span>
-                            <ArrowRight className="ml-1.5 h-4 w-4 shrink-0" />
-                        </Button>
-                    ) : null}
-                    <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-semibold text-slate-300">
-                        {clientAddress.trim() ? (
-                            <span className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-slate-950/60 px-2 py-1">
-                                <MapPin className="h-3 w-3 text-blue-200" />
-                                Address ready
-                            </span>
-                        ) : null}
-                        {trimmedClientEmail ? (
-                            <span className={cn(
-                                "inline-flex items-center gap-1 rounded-lg border px-2 py-1",
-                                hasEmailDeliveryContact
-                                    ? "border-white/10 bg-slate-950/60"
-                                    : "border-amber-300/20 bg-amber-400/10 text-amber-100"
-                            )}>
-                                <Mail className={cn("h-3 w-3", hasEmailDeliveryContact ? "text-blue-200" : "text-amber-200")} />
-                                {hasEmailDeliveryContact ? "Email ready" : "Check email"}
-                            </span>
-                        ) : null}
-                        {trimmedClientPhone ? (
-                            <span className={cn(
-                                "inline-flex items-center gap-1 rounded-lg border px-2 py-1",
-                                hasSmsDeliveryContact
-                                    ? "border-white/10 bg-slate-950/60"
-                                    : "border-amber-300/20 bg-amber-400/10 text-amber-100"
-                            )}>
-                                <Phone className={cn("h-3 w-3", hasSmsDeliveryContact ? "text-blue-200" : "text-amber-200")} />
-                                {hasSmsDeliveryContact ? "SMS ready" : "Check phone"}
-                            </span>
-                        ) : null}
-                        {hasDeliveryContact && !hasInvalidDeliveryContactValue && !isClientContactEditorOpen ? (
-                            <button
-                                type="button"
-                                className="inline-flex items-center gap-1 rounded-lg border border-blue-300/20 bg-blue-400/10 px-2 py-1 text-blue-100 transition hover:border-blue-200/35 hover:bg-blue-400/15"
-                                onClick={() => setIsClientContactEditorOpen(true)}
-                                data-testid="input-client-edit-contact-button"
-                            >
-                                <Mail className="h-3 w-3" />
-                                Edit contact
-                            </button>
-                        ) : null}
-                        {!hasDeliveryContact ? (
-                            <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/20 bg-slate-950/60 px-2 py-1 text-amber-100">
-                                <AlertTriangle className="h-3 w-3" />
-                                {hasAnyDeliveryContactValue ? "Fix email or phone before sending" : "Add email or phone before sending"}
-                            </span>
-                        ) : null}
-                    </div>
-                    {shouldShowClientContactFields ? (
-                        <div
-                            className="mt-2 rounded-lg border border-white/10 bg-slate-950/55 p-2"
-                            aria-label="Delivery contact"
-                            data-testid="input-client-delivery-contact-fields"
-                        >
-                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                                <Input
-                                    type="email"
-                                    value={clientEmail}
-                                    onChange={(event) => {
-                                        setIsClientContactEditorOpen(true)
-                                        setClientEmail(event.target.value)
-                                    }}
-                                    placeholder="Email for PDF"
-                                    aria-label="Client delivery email"
-                                    className="h-11 min-w-0 rounded-lg border-white/10 bg-slate-950/75 text-sm text-white placeholder:text-slate-500"
-                                    data-testid="input-client-email-input"
-                                />
-                                <Input
-                                    type="tel"
-                                    value={clientPhone}
-                                    onChange={(event) => {
-                                        setIsClientContactEditorOpen(true)
-                                        setClientPhone(event.target.value)
-                                    }}
-                                    placeholder="SMS phone"
-                                    aria-label="Client SMS phone"
-                                    className="h-11 min-w-0 rounded-lg border-white/10 bg-slate-950/75 text-sm text-white placeholder:text-slate-500"
-                                    data-testid="input-client-phone-input"
-                                />
-                            </div>
-                        </div>
-                    ) : null}
-                    {trimmedClientNotes ? (
-                        <div
-                            className={cn(
-                                "mt-2 rounded-lg border border-white/10 bg-slate-950/55 text-[11px] leading-4 text-slate-300",
-                                isClientContactEditorOpen ? "px-2.5 py-0.5" : "px-2.5 py-1.5"
-                            )}
-                            aria-label={`Site note: ${trimmedClientNotes}`}
-                            data-testid="input-client-site-notes"
-                        >
-                            {isClientContactEditorOpen ? (
-                                <p className="truncate">
-                                    <span className="font-semibold text-slate-500">Site:</span> {trimmedClientNotes}
-                                </p>
-                            ) : (
-                                <>
-                                    <p className="mb-0.5 inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-                                        <ClipboardList className="h-3 w-3" />
-                                        Site note
-                                    </p>
-                                    <p className="overflow-hidden break-words [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2]">
-                                        {trimmedClientNotes}
-                                    </p>
-                                </>
-                            )}
-                        </div>
-                    ) : null}
-                </div>
-            </div>
-        </div>
+        <ClientContextCard
+            hasDeliveryContact={hasDeliveryContact}
+            trimmedClientName={trimmedClientName}
+            canGenerateEstimate={canGenerateEstimate}
+            shouldShowInlineClientGenerate={shouldShowInlineClientGenerate}
+            handleGenerateEstimate={handleGenerateEstimate}
+            generateCtaLabel={generateCtaLabel}
+            clientAddress={clientAddress}
+            trimmedClientEmail={trimmedClientEmail}
+            hasEmailDeliveryContact={hasEmailDeliveryContact}
+            trimmedClientPhone={trimmedClientPhone}
+            hasSmsDeliveryContact={hasSmsDeliveryContact}
+            hasInvalidDeliveryContactValue={hasInvalidDeliveryContactValue}
+            isClientContactEditorOpen={isClientContactEditorOpen}
+            setIsClientContactEditorOpen={setIsClientContactEditorOpen}
+            hasAnyDeliveryContactValue={hasAnyDeliveryContactValue}
+            shouldShowClientContactFields={shouldShowClientContactFields}
+            clientEmail={clientEmail}
+            setClientEmail={setClientEmail}
+            clientPhone={clientPhone}
+            setClientPhone={setClientPhone}
+            trimmedClientNotes={trimmedClientNotes}
+        />
     ) : null
     const isTeamEstimateMode = Boolean(teamEstimateContext)
     const canEditTeamEstimate = !isTeamEstimateMode || Boolean(teamEstimateSession?.canEdit)
@@ -2087,193 +1506,20 @@ function NewEstimatePageContent() {
         }
     }
 
-    const handleItemChange = (index: number, field: keyof EstimateItem, value: string | number | boolean) => {
-        if (!estimate) return
-        const newItems = [...estimate.items]
-        const item = newItems[index]
-        if (!item) return
-        newItems[index] = updateEstimateItemField(item, field, value)
-        setEstimate({ ...estimate, items: newItems })
-    }
-
-    const handleSummaryChange = (value: string) => {
-        if (!estimate) return
-        setEstimate({ ...estimate, summary_note: value })
-    }
-
-    const handleAddItem = () => {
-        if (!estimate) return
-        const allItems = getAllItemsFromEstimate(estimate)
-        const nextNumber = allItems.length + 1
-        const newItem: EstimateItem = {
-            id: `item-${crypto.randomUUID().slice(0, 8)}`,
-            itemNumber: nextNumber,
-            category: 'PARTS',
-            description: "",
-            quantity: 1,
-            unit: 'ea',
-            unit_price: 0,
-            total: 0
-        }
-        setEstimate({ ...estimate, items: [...estimate.items, newItem] })
-    }
-
-    const handleDeleteItem = (index: number) => {
-        if (!estimate) return
-        const newItems = estimate.items.filter((_, i) => i !== index)
-        setEstimate({ ...estimate, items: newItems })
-    }
-
-    // ========== Section Handlers ==========
-    const handleAddSection = () => {
-        if (!estimate) return
-        const sections = estimate.sections || []
-        const newSection: EstimateSection = {
-            id: `section-${crypto.randomUUID().slice(0, 8)}`,
-            name: `Section ${sections.length + 1}`,
-            items: []
-        }
-        setEstimate({ ...estimate, sections: [...sections, newSection] })
-    }
-
-    const handleEditSectionName = (sectionId: string, newName: string) => {
-        if (!estimate || !estimate.sections) return
-        const updated = estimate.sections.map(s =>
-            s.id === sectionId ? { ...s, name: newName } : s
-        )
-        setEstimate({ ...estimate, sections: updated })
-    }
-
-    const handleDeleteSection = (sectionId: string) => {
-        if (!estimate || !estimate.sections) return
-        // Move items to main items array before deleting section
-        const sectionToDelete = estimate.sections.find(s => s.id === sectionId)
-        const remainingSections = estimate.sections.filter(s => s.id !== sectionId)
-        const itemsToMove = sectionToDelete?.items || []
-        setEstimate({
-            ...estimate,
-            items: [...estimate.items, ...itemsToMove],
-            sections: remainingSections
-        })
-    }
-
-    const handleAddItemToSection = (sectionId: string) => {
-        if (!estimate || !estimate.sections) return
-        const allItems = getAllItemsFromEstimate(estimate)
-        const nextNumber = allItems.length + 1
-        const newItem: EstimateItem = {
-            id: `item-${crypto.randomUUID().slice(0, 8)}`,
-            itemNumber: nextNumber,
-            category: 'PARTS',
-            description: "",
-            quantity: 1,
-            unit: 'ea',
-            unit_price: 0,
-            total: 0
-        }
-        const updated = estimate.sections.map(s =>
-            s.id === sectionId ? { ...s, items: [...(s.items || []), newItem] } : s
-        )
-        setEstimate({ ...estimate, sections: updated })
-    }
-
-    const handleSectionItemChange = (sectionId: string, itemIndex: number, field: keyof EstimateItem, value: string | number | boolean) => {
-        if (!estimate || !estimate.sections) return
-        const updated = estimate.sections.map(section => {
-            if (section.id !== sectionId) return section
-            const newItems = [...(section.items || [])]
-            const item = newItems[itemIndex]
-            if (!item) return section
-            newItems[itemIndex] = updateEstimateItemField(item, field, value)
-            return { ...section, items: newItems }
-        })
-        setEstimate({ ...estimate, sections: updated })
-    }
-
-    const handleDeleteSectionItem = (sectionId: string, itemIndex: number) => {
-        if (!estimate || !estimate.sections) return
-        const updated = estimate.sections.map(section => {
-            if (section.id !== sectionId) return section
-            return { ...section, items: (section.items || []).filter((_, i) => i !== itemIndex) }
-        })
-        setEstimate({ ...estimate, sections: updated })
-    }
-
-    const handleReceiptParsed = useCallback(({ items: parsedItems, warnings }: ReceiptScanResult) => {
-        const normalizedWarnings = warnings
-            .map((warning) => warning.trim())
-            .filter(Boolean)
-
-        setEstimate(prev => {
-            if (!prev) return prev
-
-            const allItems = getAllItemsFromEstimate(prev)
-            const baseCount = allItems.length
-
-            const mappedItems: EstimateItem[] = parsedItems.map((item, index) => ({
-                id: item.id || `receipt-item-${crypto.randomUUID().slice(0, 8)}`,
-                itemNumber: baseCount + index + 1,
-                category: "PARTS",
-                description: item.description || "Unknown Item",
-                quantity: item.quantity || 1,
-                unit: "ea",
-                unit_price: item.unit_price || 0,
-                total: item.total || 0,
-                notes: (item.confidence_score !== undefined && item.confidence_score < 0.8)
-                    ? "Need verification (Low AI Confidence)"
-                    : undefined
-            }))
-
-            const mergedWarnings = Array.from(
-                new Set([...(prev.warnings || []), ...normalizedWarnings])
-            )
-
-            return {
-                ...prev,
-                items: [...prev.items, ...mappedItems],
-                warnings: mergedWarnings,
-            }
-        })
-
-        if (normalizedWarnings.length > 0) {
-            toast(`Review ${normalizedWarnings.length} receipt warning${normalizedWarnings.length === 1 ? "" : "s"} before sending.`, "info")
-        }
-    }, [])
-
-    const handleApplyUpsellOption = (tier: "better" | "best") => {
-        if (!estimate || !estimate.upsellOptions?.length) return
-
-        const selectedOption = estimate.upsellOptions.find((option) => option.tier === tier)
-        if (!selectedOption) return
-
-        const allItems = getAllItemsFromEstimate(estimate)
-        const baseCount = allItems.length
-
-        const addedItems = selectedOption.addedItems.map((item, index) =>
-            normalizeEstimateItem(
-                {
-                    ...item,
-                    id: `upsell-${tier}-${crypto.randomUUID().slice(0, 8)}`,
-                    itemNumber: baseCount + index + 1,
-                },
-                baseCount + index
-            )
-        )
-
-        const nextEstimate = normalizeEstimatePayload({
-            ...estimate,
-            items: [...(estimate.items || []), ...addedItems],
-            upsellOptions: estimate.upsellOptions.filter((option) => option.tier !== tier),
-        })
-
-        setEstimate(nextEstimate)
-        toast(
-            `${selectedOption.tier === "better" ? "Better" : "Best"} package added (+$${addedItems
-                .reduce((sum, item) => sum + lineTotal(item), 0)
-                .toFixed(2)})`,
-            "success"
-        )
-    }
+    const {
+        handleItemChange,
+        handleSummaryChange,
+        handleAddItem,
+        handleDeleteItem,
+        handleAddSection,
+        handleEditSectionName,
+        handleDeleteSection,
+        handleAddItemToSection,
+        handleSectionItemChange,
+        handleDeleteSectionItem,
+        handleReceiptParsed,
+        handleApplyUpsellOption,
+    } = useEstimateLineItems(estimate, setEstimate)
 
     const resultItems = useMemo(
         () => (estimate ? getAllItemsFromEstimate(estimate) : []),
@@ -3297,114 +2543,23 @@ function NewEstimatePageContent() {
             ) : null}
 
             {quotaIssue ? (
-                <section
-                    className="rounded-lg border border-amber-300/25 bg-amber-400/10 p-4 text-amber-50"
-                    data-testid="quota-upgrade-prompt"
-                >
-                    <div className="flex items-start gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-300/30 bg-amber-300/10">
-                            <AlertTriangle className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                            <p className="font-semibold" data-testid="quota-upgrade-title">{quotaIssue.title}</p>
-                            <p className="mt-1 text-sm leading-6 text-amber-50/80" data-testid="quota-upgrade-message">
-                                {quotaIssue.message}
-                            </p>
-                            <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap">
-                                <Button asChild size="sm" className="h-10 rounded-lg" data-testid="quota-upgrade-pricing-link">
-                                    <NextLink href={`/pricing?source=${quotaIssue.metric}_quota`}>
-                                        Open Pricing
-                                    </NextLink>
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-10 rounded-lg border-amber-200/25 bg-slate-950/50 text-amber-50 hover:bg-slate-900 hover:text-white"
-                                    onClick={() => setQuotaIssue(null)}
-                                    data-testid="quota-upgrade-dismiss"
-                                >
-                                    Keep editing
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+                <QuotaIssueCard
+                    quotaIssue={quotaIssue}
+                    setQuotaIssue={setQuotaIssue}
+                />
             ) : null}
 
             {generationIssue ? (
-                <section
-                    className="rounded-lg border border-blue-300/25 bg-blue-500/10 p-4 text-blue-50"
-                    data-testid="generation-recovery-prompt"
-                    role="alert"
-                >
-                    <div className="flex items-start gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-blue-300/30 bg-blue-300/10">
-                            <AlertTriangle className="h-5 w-5" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                            <p className="font-semibold" data-testid="generation-recovery-title">{generationIssue.title}</p>
-                            <p className="mt-1 text-sm leading-6 text-blue-50/80" data-testid="generation-recovery-message">
-                                {generationIssue.message}
-                            </p>
-                            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                                {generationIssue.actionHref && generationIssue.actionLabel ? (
-                                    <Button asChild size="sm" className="h-11 rounded-lg" data-testid="generation-recovery-primary-link">
-                                        <NextLink href={generationIssue.actionHref}>
-                                            <Sparkles className="mr-2 h-4 w-4" />
-                                            {generationIssue.actionLabel}
-                                        </NextLink>
-                                    </Button>
-                                ) : null}
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    className="h-11 rounded-lg"
-                                    onClick={() => void handleGenerateEstimate()}
-                                    disabled={!canGenerateEstimate}
-                                    data-testid="generation-recovery-retry-action"
-                                >
-                                    <Sparkles className="mr-2 h-4 w-4" />
-                                    Try again
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-11 rounded-lg border-blue-200/25 bg-slate-950/50 text-blue-50 hover:bg-slate-900 hover:text-white"
-                                    onClick={() => void handleSaveCaptureDraft()}
-                                    disabled={!hasInputCaptureDraftContent || isSaving}
-                                    data-testid="generation-recovery-save-action"
-                                >
-                                    {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                                    Save capture
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-11 rounded-lg border-blue-200/25 bg-slate-950/50 text-blue-50 hover:bg-slate-900 hover:text-white"
-                                    onClick={openManualEntry}
-                                    data-testid="generation-recovery-manual-action"
-                                >
-                                    <FileText className="mr-2 h-4 w-4" />
-                                    Manual line entry
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-11 rounded-lg text-blue-50 hover:bg-blue-400/10 hover:text-white"
-                                    onClick={() => setGenerationIssue(null)}
-                                    data-testid="generation-recovery-dismiss-action"
-                                >
-                                    <X className="mr-2 h-4 w-4" />
-                                    Keep editing
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+                <GenerationIssueCard
+                    generationIssue={generationIssue}
+                    handleGenerateEstimate={handleGenerateEstimate}
+                    canGenerateEstimate={canGenerateEstimate}
+                    handleSaveCaptureDraft={handleSaveCaptureDraft}
+                    hasInputCaptureDraftContent={hasInputCaptureDraftContent}
+                    isSaving={isSaving}
+                    openManualEntry={openManualEntry}
+                    setGenerationIssue={setGenerationIssue}
+                />
             ) : null}
 
             <TeamEstimateStatusCard
@@ -3419,536 +2574,76 @@ function NewEstimatePageContent() {
             {/* STEP 1: INPUT */}
             {step === "input" && (
                 <div className="animate-in fade-in slide-in-from-bottom-4 space-y-4 md:grid md:grid-cols-[minmax(0,1.15fr)_minmax(260px,0.85fr)] md:items-start md:gap-4 md:space-y-0">
-                    <section className="field-panel overflow-hidden" data-testid="input-capture-panel">
-                        <div className="border-b border-white/10 px-4 py-3 sm:py-4">
-                            <div className="flex items-center justify-between gap-3">
-                                <div className="min-w-0">
-                                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">{captureCopy.eyebrow}</p>
-                                    <h2 className="mt-1 text-xl font-semibold leading-tight text-white sm:text-2xl">{captureCopy.title}</h2>
-                                </div>
-                                <span className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${isOffline ? "border-amber-300/30 bg-amber-400/10 text-amber-200" : "border-emerald-300/25 bg-emerald-400/10 text-emerald-200"}`}>
-                                    {isOffline ? "Offline" : "Online"}
-                                </span>
-                            </div>
-                            <p className="mt-2 text-sm leading-5 text-slate-300 sm:leading-6">
-                                {captureCopy.description}
-                            </p>
-                            <span className="sr-only" data-testid="capture-intent-status">
-                                {captureCopy.status}
-                            </span>
-                        </div>
+                    <InputCapturePanel
+                        captureCopy={captureCopy}
+                        isOffline={isOffline}
+                        handleVoiceCaptureClick={handleVoiceCaptureClick}
+                        activeCaptureIntent={activeCaptureIntent}
+                        handlePhotoCaptureClick={handlePhotoCaptureClick}
+                        fileInputRef={fileInputRef}
+                        handleImageSelect={handleImageSelect}
+                        handleTypeCaptureClick={handleTypeCaptureClick}
+                        handleLoadDemoQuote={handleLoadDemoQuote}
+                        clientInputContextCard={clientInputContextCard}
+                        setCaptureIntent={setCaptureIntent}
+                        handleAudioCaptured={handleAudioCaptured}
+                        setAudioBlob={setAudioBlob}
+                        notesTextareaRef={notesTextareaRef}
+                        transcribedText={transcribedText}
+                        setTranscribedText={setTranscribedText}
+                        hasClientContext={hasClientContext}
+                        canGenerateEstimate={canGenerateEstimate}
+                        scopeDetailQuickHelper={scopeDetailQuickHelper}
+                        handleGenerateEstimate={handleGenerateEstimate}
+                        scopeGuidancePrompts={scopeGuidancePrompts}
+                        handleAddScopeGuidancePrompt={handleAddScopeGuidancePrompt}
+                        setIsInputClientDetailsOpen={setIsInputClientDetailsOpen}
+                        isInputClientDetailsOpen={isInputClientDetailsOpen}
+                        openClientLoadDialog={openClientLoadDialog}
+                        trimmedClientName={trimmedClientName}
+                        clientAddress={clientAddress}
+                        shouldShowInputClientDetailsFields={shouldShowInputClientDetailsFields}
+                        clientName={clientName}
+                        setClientName={setClientName}
+                        setClientEmail={setClientEmail}
+                        setClientPhone={setClientPhone}
+                        revisionContext={revisionContext}
+                        setClientNotes={setClientNotes}
+                        setIsClientContactEditorOpen={setIsClientContactEditorOpen}
+                        setIsResultContactEditorOpen={setIsResultContactEditorOpen}
+                        setIsResultClientDetailsOpen={setIsResultClientDetailsOpen}
+                        setClientAddress={setClientAddress}
+                        sourceLanguage={sourceLanguage}
+                        projectType={projectType}
+                        setSourceLanguage={setSourceLanguage}
+                        setProjectType={setProjectType}
+                        previewUrls={previewUrls}
+                        handleRemoveImage={handleRemoveImage}
+                    />
 
-                        <div className="space-y-2.5 p-3 sm:space-y-4 sm:p-4">
-                            <div className="grid grid-cols-4 gap-2" data-testid="capture-switcher">
-                                <button
-                                    type="button"
-                                    onClick={handleVoiceCaptureClick}
-                                    aria-pressed={activeCaptureIntent === "voice"}
-                                    className={cn(
-                                        "field-action min-h-11 gap-1 py-2 text-[11px] sm:min-h-12",
-                                        activeCaptureIntent === "voice" && "field-action-primary"
-                                    )}
-                                    data-testid="voice-capture-action"
-                                >
-                                    <Mic className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-                                    <span>Voice</span>
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handlePhotoCaptureClick}
-                                    aria-pressed={activeCaptureIntent === "photos"}
-                                    className={cn(
-                                        "field-action min-h-11 gap-1 py-2 text-[11px] sm:min-h-12",
-                                        activeCaptureIntent === "photos" && "field-action-primary"
-                                    )}
-                                    data-testid="photo-capture-action"
-                                >
-                                    <Camera className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-                                    <span>Photos</span>
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        multiple
-                                        className="hidden"
-                                        ref={fileInputRef}
-                                        onChange={handleImageSelect}
-                                        suppressHydrationWarning
-                                    />
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={handleTypeCaptureClick}
-                                    aria-pressed={activeCaptureIntent === "type"}
-                                    className={cn(
-                                        "field-action min-h-11 gap-1 py-2 text-[11px] sm:min-h-12",
-                                        activeCaptureIntent === "type" && "field-action-primary"
-                                    )}
-                                    data-testid="type-capture-action"
-                                >
-                                    <FileText className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-                                    <span>Type</span>
-                                </button>
-                                <NextLink
-                                    href="/new-estimate?tutorial=1"
-                                    className="field-action min-h-11 gap-1 py-2 text-[11px] sm:min-h-12"
-                                    data-testid="load-demo-quote-button"
-                                    onClick={(event) => {
-                                        event.preventDefault()
-                                        handleLoadDemoQuote()
-                                    }}
-                                >
-                                    <Sparkles className="h-4.5 w-4.5 sm:h-5 sm:w-5" />
-                                    <span>Demo</span>
-                                </NextLink>
-                            </div>
-
-                            {clientInputContextCard}
-
-                            {activeCaptureIntent === "voice" ? (
-                                <AudioRecorder
-                                    className="rounded-lg ring-2 ring-blue-400/40 ring-offset-2 ring-offset-slate-950"
-                                    onAudioCaptured={(audioBlob) => {
-                                        setCaptureIntent("voice")
-                                        handleAudioCaptured(audioBlob)
-                                    }}
-                                    onAudioRemoved={() => setAudioBlob(null)}
-                                />
-                            ) : null}
-
-                            <div className="space-y-2">
-                                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-                                    Rough job notes
-                                </label>
-                                <Textarea
-                                    ref={notesTextareaRef}
-                                    value={transcribedText}
-                                    onChange={(event) => setTranscribedText(event.target.value)}
-                                    className="min-h-[96px] rounded-lg border-white/10 bg-slate-950/75 text-base text-white placeholder:text-slate-500 focus-visible:ring-blue-500 sm:min-h-[112px]"
-                                    placeholder="Example: replace angle stop under sink, fix P-trap leak, test water pressure, include cleanup..."
-                                    data-testid="job-description-input"
-                                />
-                                {!hasClientContext && (activeCaptureIntent === "type" || canGenerateEstimate) ? (
-                                    <div
-                                        className={cn(
-                                            "flex items-center justify-between gap-3 rounded-lg border p-2.5",
-                                            canGenerateEstimate
-                                                ? "border-blue-300/25 bg-blue-500/10"
-                                                : "border-white/10 bg-slate-950/60"
-                                        )}
-                                        data-testid={canGenerateEstimate ? "quick-generate-ready-state" : "quick-generate-empty-state"}
-                                    >
-                                        {canGenerateEstimate ? (
-                                            <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-blue-100">Scope ready</p>
-                                                <p className="truncate text-[11px] text-slate-400" data-testid="quick-generate-scope-helper">{scopeDetailQuickHelper}</p>
-                                            </div>
-                                        ) : (
-                                            <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-slate-200">Add rough scope</p>
-                                                <p className="truncate text-[11px] text-slate-500">Type a few job notes first.</p>
-                                            </div>
-                                        )}
-                                        {canGenerateEstimate ? (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                className="h-10 shrink-0 rounded-lg px-3 text-sm font-semibold"
-                                                onClick={handleGenerateEstimate}
-                                                data-testid="quick-generate-button"
-                                            >
-                                                Generate
-                                                <ArrowRight className="ml-1.5 h-4 w-4" />
-                                            </Button>
-                                        ) : (
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                className="h-10 shrink-0 rounded-lg px-3 text-sm font-semibold"
-                                                disabled
-                                                data-testid="quick-generate-disabled-button"
-                                            >
-                                                Generate
-                                            </Button>
-                                        )}
-                                    </div>
-                                ) : null}
-                                {scopeGuidancePrompts.length > 0 ? (
-                                    <div className="rounded-lg border border-amber-300/20 bg-amber-500/10 p-3" data-testid="scope-guidance-card">
-                                        <div className="flex items-start gap-2">
-                                            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-100" />
-                                            <div className="min-w-0">
-                                                <p className="text-xs font-semibold text-amber-50">Sharpen AI draft</p>
-                                                <p className="mt-1 text-[11px] leading-4 text-slate-300" data-testid="scope-guidance-summary">
-                                                    Add the missing detail now while you are still looking at the job.
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div className="mt-2 grid gap-2">
-                                            {scopeGuidancePrompts.map((prompt) => (
-                                                <button
-                                                    key={prompt.id}
-                                                    type="button"
-                                                    className="min-h-11 rounded-lg border border-white/10 bg-slate-950/55 px-3 py-2 text-left transition hover:border-amber-200/30 hover:bg-amber-400/10"
-                                                    onClick={() => handleAddScopeGuidancePrompt(prompt)}
-                                                    data-testid={`scope-guidance-prompt-${prompt.id}`}
-                                                >
-                                                    <span className="flex items-center justify-between gap-3">
-                                                        <span className="min-w-0">
-                                                            <span className="block text-xs font-semibold text-white">{prompt.title}</span>
-                                                            <span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-slate-400">{prompt.helper}</span>
-                                                        </span>
-                                                        <span className="shrink-0 rounded-md bg-amber-300/10 px-2 py-1 text-[10px] font-semibold text-amber-100">
-                                                            {prompt.label}
-                                                        </span>
-                                                    </span>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ) : null}
-                            </div>
-
-                            <div className="space-y-2" data-testid="input-client-details-section">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">Client</span>
-                                    <div className="flex items-center gap-1.5">
-                                        {hasClientContext ? (
-                                            <button
-                                                type="button"
-                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/5 hover:text-white"
-                                                onClick={() => setIsInputClientDetailsOpen((isOpen) => !isOpen)}
-                                                data-testid="input-edit-client-details-button"
-                                            >
-                                                <PenTool className="h-4 w-4" />
-                                                <span>{isInputClientDetailsOpen ? "Hide details" : "Edit details"}</span>
-                                            </button>
-                                        ) : null}
-                                        {!hasClientContext ? (
-                                            <button
-                                                type="button"
-                                                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/5 hover:text-white"
-                                                onClick={() => setIsInputClientDetailsOpen((isOpen) => !isOpen)}
-                                                data-testid="input-add-client-details-button"
-                                            >
-                                                <PenTool className="h-4 w-4" />
-                                                <span>{isInputClientDetailsOpen ? "Hide" : "Add"}</span>
-                                            </button>
-                                        ) : null}
-                                        <Button
-                                            type="button"
-                                            variant="ghost"
-                                            size="sm"
-                                            className="h-11 min-h-11 rounded-lg px-3 text-xs text-blue-300 hover:bg-blue-500/10"
-                                            onClick={openClientLoadDialog}
-                                            data-testid="input-load-client-button"
-                                        >
-                                            <Users className="mr-1 h-4 w-4" />
-                                            {hasClientContext ? "Change" : "Load"}
-                                        </Button>
-                                    </div>
-                                </div>
-                                {!hasClientContext && !isInputClientDetailsOpen ? (
-                                    <button
-                                        type="button"
-                                            className="flex w-full items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-left transition hover:border-blue-300/25 hover:bg-blue-500/10"
-                                        onClick={() => setIsInputClientDetailsOpen(true)}
-                                        data-testid="input-client-details-collapsed"
-                                    >
-                                        <span className="min-w-0">
-                                            <span className="block text-sm font-semibold text-white">Customer later</span>
-                                            <span className="block truncate text-xs leading-4 text-slate-400" data-testid="input-client-details-collapsed-description">
-                                                Add details before sending.
-                                            </span>
-                                        </span>
-                                        <ArrowRight className="h-4 w-4 shrink-0 text-blue-200" />
-                                    </button>
-                                ) : null}
-                                {hasClientContext && !isInputClientDetailsOpen ? (
-                                    <div
-                                        className="flex items-center gap-2 rounded-lg border border-white/10 bg-slate-950/60 px-3 py-2 text-xs text-slate-300"
-                                        data-testid="input-client-details-summary"
-                                    >
-                                        <MapPin className="h-3.5 w-3.5 shrink-0 text-blue-200" />
-                                        <div className="min-w-0">
-                                            <p className="truncate font-semibold text-white">{trimmedClientName}</p>
-                                            <p className="truncate text-slate-400">
-                                                {clientAddress.trim() || "No job address yet"}
-                                            </p>
-                                        </div>
-                                    </div>
-                                ) : null}
-                                {shouldShowInputClientDetailsFields ? (
-                                    <div className="grid gap-2 sm:grid-cols-2" data-testid="input-client-details-fields">
-                                        <Input
-                                            value={clientName}
-                                            onChange={(event) => {
-                                                setIsInputClientDetailsOpen(true)
-                                                setClientName(event.target.value)
-                                                setClientEmail("")
-                                                setClientPhone("")
-                                                if (!revisionContext) setClientNotes("")
-                                                setIsClientContactEditorOpen(false)
-                                                setIsResultContactEditorOpen(false)
-                                                setIsResultClientDetailsOpen(false)
-                                            }}
-                                            placeholder="Client name"
-                                            className="rounded-lg border-white/10 bg-slate-950/75 text-white placeholder:text-slate-500"
-                                        />
-                                        <Input
-                                            value={clientAddress}
-                                            onChange={(event) => setClientAddress(event.target.value)}
-                                            placeholder="Job address"
-                                            className="rounded-lg border-white/10 bg-slate-950/75 text-white placeholder:text-slate-500"
-                                        />
-                                    </div>
-                                ) : null}
-                            </div>
-
-                            <details
-                                className="!mt-48 rounded-lg border border-white/10 bg-slate-950/60 px-3 sm:!mt-0"
-                                data-testid="input-capture-settings"
-                            >
-                                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-slate-200 [&::-webkit-details-marker]:hidden" data-testid="input-capture-settings-summary">
-                                    <span className="inline-flex min-w-0 items-center gap-2">
-                                        <SlidersHorizontal className="h-4 w-4 shrink-0 text-blue-200" />
-                                        <span>Capture settings</span>
-                                    </span>
-                                    <span className="shrink-0 text-xs font-medium text-slate-500">
-                                        {SOURCE_LANGUAGE_OPTIONS.find((option) => option.value === sourceLanguage)?.label.replace(" Beta", "") || "Auto"} · {projectType === "residential" ? "Residential" : "Commercial"}
-                                    </span>
-                                </summary>
-                                <div className="mt-3 space-y-3">
-                                    <div className="grid grid-cols-4 gap-1 rounded-lg bg-slate-950/80 p-1">
-                                        {SOURCE_LANGUAGE_OPTIONS.map((option) => (
-                                            <button
-                                                key={option.value}
-                                                type="button"
-                                                onClick={() => setSourceLanguage(option.value)}
-                                                className={`min-h-11 rounded-md px-2 text-xs font-semibold transition-colors ${
-                                                    sourceLanguage === option.value
-                                                        ? "bg-blue-600 text-white"
-                                                        : "text-slate-400 hover:bg-white/5 hover:text-white"
-                                                }`}
-                                                title={option.hint}
-                                            >
-                                                {option.label.replace(" Beta", "")}
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <button
-                                            type="button"
-                                            onClick={() => setProjectType("residential")}
-                                            className={`min-h-11 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
-                                                projectType === "residential"
-                                                    ? "border-blue-400/40 bg-blue-600/20 text-white"
-                                                    : "border-white/10 bg-slate-950/60 text-slate-400"
-                                            }`}
-                                        >
-                                            Residential
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setProjectType("commercial")}
-                                            className={`min-h-11 rounded-lg border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
-                                                projectType === "commercial"
-                                                    ? "border-blue-400/40 bg-blue-600/20 text-white"
-                                                    : "border-white/10 bg-slate-950/60 text-slate-400"
-                                            }`}
-                                        >
-                                            Commercial
-                                        </button>
-                                    </div>
-
-                                    <p className="text-xs leading-5 text-slate-400">
-                                        Try: {SOURCE_LANGUAGE_EXAMPLES[sourceLanguage]}
-                                    </p>
-                                </div>
-                            </details>
-
-                            {previewUrls.length > 0 && (
-                                <div className="grid grid-cols-3 gap-2">
-                                    {previewUrls.map((url, index) => (
-                                        <div key={url} className="relative aspect-square">
-                                            <Image
-                                                src={url}
-                                                alt={`Site photo ${index + 1}`}
-                                                fill
-                                                className="rounded-lg object-cover"
-                                            />
-                                            <Button
-                                                variant="destructive"
-                                                size="icon"
-                                                className="absolute right-1 top-1 rounded-lg border border-white/20 bg-red-600/90 text-white shadow-lg hover:bg-red-500"
-                                                onClick={(event) => {
-                                                    event.stopPropagation()
-                                                    handleRemoveImage(index)
-                                                }}
-                                                aria-label={`Remove site photo ${index + 1}`}
-                                            >
-                                                <X className="h-4 w-4" />
-                                            </Button>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </section>
-
-                    <section className="field-panel p-4 md:sticky md:top-4" data-testid="input-workflow-panel">
-                        <div className="mb-3 rounded-lg border border-blue-300/20 bg-blue-500/10 p-3" data-testid="input-readiness-card">
-                            <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100/80">Job readiness</p>
-                                    <p className="mt-1 text-sm font-semibold leading-5 text-white">
-                                        {canGenerateEstimate ? "Ready to draft a quote." : "Capture the scope first."}
-                                    </p>
-                                </div>
-                                <span
-                                    className={cn(
-                                        "shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold",
-                                        canGenerateEstimate
-                                            ? "border-emerald-300/25 bg-emerald-400/10 text-emerald-200"
-                                            : "border-amber-300/25 bg-amber-400/10 text-amber-200"
-                                    )}
-                                    data-testid="input-readiness-scope-status"
-                                >
-                                    {scopeReadinessLabel}
-                                </span>
-                            </div>
-                            <div className="mt-3 grid gap-2 text-xs font-semibold">
-                                <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/55 px-2.5">
-                                    <span className="inline-flex min-w-0 items-center gap-2 text-slate-400">
-                                        <ClipboardList className="h-3.5 w-3.5 shrink-0 text-blue-200" />
-                                        Scope
-                                    </span>
-                                    <span className={cn("truncate", canGenerateEstimate ? "text-emerald-200" : "text-amber-200")}>
-                                        {scopeReadinessLabel}
-                                    </span>
-                                </div>
-                                <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/55 px-2.5">
-                                    <span className="inline-flex min-w-0 items-center gap-2 text-slate-400">
-                                        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-blue-200" />
-                                        Details
-                                    </span>
-                                    <span className={cn("truncate", scopeDetailStatusClassName)} data-testid="input-scope-detail-status">
-                                        {scopeDetailStatusLabel}
-                                    </span>
-                                </div>
-                                <p className="rounded-lg border border-blue-300/15 bg-slate-950/45 px-2.5 py-2 text-xs leading-5 text-slate-300" data-testid="input-scope-next-detail">
-                                    {scopeDetailMessage}
-                                </p>
-                                <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/55 px-2.5">
-                                    <span className="inline-flex min-w-0 items-center gap-2 text-slate-400">
-                                        <Users className="h-3.5 w-3.5 shrink-0 text-blue-200" />
-                                        Client
-                                    </span>
-                                    <span className={cn("truncate", hasClientContext ? "text-emerald-200" : "text-slate-300")} data-testid="input-readiness-client-status">
-                                        {clientReadinessLabel}
-                                    </span>
-                                </div>
-                                <div className="flex min-h-9 items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/55 px-2.5">
-                                    <span className="inline-flex min-w-0 items-center gap-2 text-slate-400">
-                                        <Mail className="h-3.5 w-3.5 shrink-0 text-blue-200" />
-                                        Delivery
-                                    </span>
-                                    <span className={cn("truncate", hasDeliveryContact ? "text-emerald-200" : "text-slate-300")} data-testid="input-readiness-delivery-status">
-                                        {deliveryReadinessLabel}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                            <button
-                                type="button"
-                                onClick={() => handleSelectGenerateWorkflow("standard")}
-                                className={`rounded-lg border p-3 text-left transition-colors ${
-                                    generateWorkflow === "standard"
-                                        ? "border-blue-400/40 bg-blue-600/20"
-                                        : "border-white/10 bg-slate-950/60 hover:bg-slate-900"
-                                }`}
-                            >
-                                <p className="text-sm font-semibold text-white">Standard Draft</p>
-                                <p className="mt-1 text-xs leading-4 text-slate-400">Voice, text, and photos into a quote.</p>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => handleSelectGenerateWorkflow("photo_estimate")}
-                                className={`rounded-lg border p-3 text-left transition-colors ${
-                                    generateWorkflow === "photo_estimate"
-                                        ? "border-blue-400/40 bg-blue-600/20"
-                                        : "border-white/10 bg-slate-950/60 hover:bg-slate-900"
-                                }`}
-                            >
-                                <p className="text-sm font-semibold text-white">Photo Estimate</p>
-                                <p className="mt-1 text-xs leading-4 text-slate-400">{hasPhotoEstimateAccess ? "Analyze visible conditions." : "Pro feature."}</p>
-                            </button>
-                        </div>
-
-                        {generateWorkflow === "photo_estimate" ? (
-                            <div className="mt-3 space-y-2">
-                                <label className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Photo context</label>
-                                <Textarea
-                                    value={photoContext}
-                                    onChange={(event) => setPhotoContext(event.target.value)}
-                                    className="min-h-[88px] rounded-lg border-white/10 bg-slate-950/75 text-white placeholder:text-slate-500"
-                                    placeholder="Room, finish level, access issues, customer expectations..."
-                                    data-testid="photo-context-input"
-                                />
-                            </div>
-	                        ) : null}
-
-	                        <button
-	                            type="button"
-	                            className="mt-3 flex w-full items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/55 px-3 py-2.5 text-left text-sm text-slate-300 transition hover:border-blue-300/25 hover:bg-blue-500/10 hover:text-white"
-	                            onClick={openManualEntry}
-	                            data-testid="skip-to-manual-entry"
-	                        >
-	                            <span className="min-w-0">
-	                                <span className="block font-semibold">Manual line entry</span>
-	                                <span className="block truncate text-xs text-slate-500">Build the quote yourself from line items.</span>
-	                            </span>
-	                            <FileText className="h-4 w-4 shrink-0 text-blue-200" />
-	                        </button>
-
-	                        {!shouldShowInlineClientGenerate ? (
-	                            <div className="mt-4 space-y-2">
-	                                <Button
-	                                    size="lg"
-	                                    className="h-12 w-full min-w-0 rounded-lg px-4 text-base font-semibold"
-	                                    onClick={handleGenerateEstimate}
-	                                    disabled={!canGenerateEstimate}
-	                                    data-testid="generate-estimate-button"
-	                                >
-	                                    <span className="min-w-0 truncate">{canGenerateEstimate ? generateCtaLabel : "Add scope first"}</span>
-	                                    <ArrowRight className="ml-2 h-5 w-5 shrink-0" />
-	                                </Button>
-	                                {!canGenerateEstimate ? (
-	                                    <p className="text-center text-xs leading-5 text-slate-500">
-	                                        Add rough notes, record voice, or attach photos to generate.
-	                                    </p>
-	                                ) : null}
-	                            </div>
-	                        ) : null}
-
-	                        <Button
-	                            type="button"
-	                            variant="outline"
-	                            className="mt-3 h-11 w-full justify-between rounded-lg border-white/10 bg-slate-950/55 px-3 text-sm font-semibold text-slate-200 hover:border-blue-300/25 hover:bg-blue-500/10 hover:text-white"
-	                            onClick={handleSaveCaptureDraft}
-	                            disabled={!hasInputCaptureDraftContent || isSaving}
-	                            data-testid="input-save-capture-draft-button"
-	                        >
-	                            <span className="inline-flex min-w-0 items-center gap-2">
-	                                {isSaving ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Save className="h-4 w-4 shrink-0" />}
-	                                <span className="truncate">{isSaving ? "Saving capture" : "Save capture"}</span>
-	                            </span>
-	                            <ArrowRight className="h-4 w-4 shrink-0 text-blue-200" />
-	                        </Button>
-
-	                    </section>
+                    <InputWorkflowPanel
+                        canGenerateEstimate={canGenerateEstimate}
+                        scopeReadinessLabel={scopeReadinessLabel}
+                        scopeDetailStatusClassName={scopeDetailStatusClassName}
+                        scopeDetailStatusLabel={scopeDetailStatusLabel}
+                        scopeDetailMessage={scopeDetailMessage}
+                        hasClientContext={hasClientContext}
+                        clientReadinessLabel={clientReadinessLabel}
+                        hasDeliveryContact={hasDeliveryContact}
+                        deliveryReadinessLabel={deliveryReadinessLabel}
+                        handleSelectGenerateWorkflow={handleSelectGenerateWorkflow}
+                        generateWorkflow={generateWorkflow}
+                        hasPhotoEstimateAccess={hasPhotoEstimateAccess}
+                        photoContext={photoContext}
+                        setPhotoContext={setPhotoContext}
+                        openManualEntry={openManualEntry}
+                        shouldShowInlineClientGenerate={shouldShowInlineClientGenerate}
+                        handleGenerateEstimate={handleGenerateEstimate}
+                        generateCtaLabel={generateCtaLabel}
+                        handleSaveCaptureDraft={handleSaveCaptureDraft}
+                        hasInputCaptureDraftContent={hasInputCaptureDraftContent}
+                        isSaving={isSaving}
+                    />
                 </div>
             )}
 
@@ -3960,123 +2655,25 @@ function NewEstimatePageContent() {
             )}
 
             {step === "verifying" && (
-                <div className="space-y-6 animate-in fade-in slide-in-from-right-4">
-                    <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                            <label className="text-sm font-medium text-slate-200">Job Description</label>
-                            <span className="text-xs text-slate-400">
-                                {sourceLanguage === "es" ? "Spanish beta to English" : sourceLanguage === "ko" ? "Korean to English" : "Edit if needed"}
-                            </span>
-                        </div>
-                        <Textarea
-                            ref={notesTextareaRef}
-                            value={transcribedText}
-                            onChange={(e) => setTranscribedText(e.target.value)}
-                            className="min-h-[150px] text-lg p-4 leading-relaxed"
-                            placeholder="Describe the job here..."
-                            data-testid="job-description-input"
-                        />
-                    </div>
-
-                    <div className="rounded-lg border border-blue-300/20 bg-blue-500/10 p-3" data-testid="verify-scope-readiness-card">
-                        <div className="flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-100/80">Scope quality</p>
-                                <p className="mt-1 text-sm font-semibold leading-5 text-white">
-                                    {scopeDetailScore >= 3 ? "Ready to draft." : "Add one more detail before generating."}
-                                </p>
-                            </div>
-                            <span
-                                className={cn(
-                                    "shrink-0 rounded-lg border border-white/10 bg-slate-950/55 px-2 py-1 text-[11px] font-semibold",
-                                    scopeDetailStatusClassName
-                                )}
-                                data-testid="verify-scope-detail-status"
-                            >
-                                {scopeDetailStatusLabel}
-                            </span>
-                        </div>
-                        <p className="mt-3 rounded-lg border border-blue-300/15 bg-slate-950/45 px-2.5 py-2 text-xs leading-5 text-slate-300" data-testid="verify-scope-next-detail">
-                            {scopeDetailMessage}
-                        </p>
-                        {scopeGuidancePrompts.length > 0 ? (
-                            <div className="mt-3 grid gap-2" data-testid="verify-scope-guidance-card">
-                                {scopeGuidancePrompts.map((prompt) => (
-                                    <button
-                                        key={prompt.id}
-                                        type="button"
-                                        className="min-h-11 rounded-lg border border-white/10 bg-slate-950/55 px-3 py-2 text-left transition hover:border-blue-300/25 hover:bg-blue-500/10"
-                                        onClick={() => handleAddScopeGuidancePrompt(prompt)}
-                                        data-testid={`verify-scope-guidance-prompt-${prompt.id}`}
-                                    >
-                                        <span className="flex items-center justify-between gap-3">
-                                            <span className="min-w-0">
-                                                <span className="block text-xs font-semibold text-white">{prompt.title}</span>
-                                                <span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-slate-400">{prompt.helper}</span>
-                                            </span>
-                                            <span className="shrink-0 rounded-md bg-blue-300/10 px-2 py-1 text-[10px] font-semibold text-blue-100">
-                                                {prompt.label}
-                                            </span>
-                                        </span>
-                                    </button>
-                                ))}
-                            </div>
-                        ) : null}
-                    </div>
-
-                    {previewUrls.length > 0 && (
-                        <div className="space-y-2">
-                            <label className="text-sm font-medium">Attached Photos ({previewUrls.length})</label>
-                            <div className="flex gap-2 overflow-x-auto pb-2">
-                                {previewUrls.map((url, index) => (
-                                    <div key={index} className="relative h-16 w-16 flex-shrink-0">
-                                        <Image src={url} alt="" fill className="object-cover rounded-md" />
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
-                    {generateWorkflow === "photo_estimate" ? (
-                        <div className="field-card space-y-3 p-4">
-                            <div className="space-y-1">
-                                <p className="text-sm font-semibold text-white">Photo Estimate review</p>
-                                <p className="text-xs leading-5 text-slate-400">
-                                    AI will return visible observations, suggested scope bullets, and likely materials. Hidden conditions should still be verified before sending.
-                                </p>
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-xs font-medium text-slate-400">Extra context for the photos</label>
-                                <Textarea
-                                    value={photoContext}
-                                    onChange={(e) => setPhotoContext(e.target.value)}
-                                    className="min-h-[88px] border-white/10 bg-slate-950/70 text-white placeholder:text-slate-500"
-                                    placeholder="Add room, finish level, trade, or customer expectations before generating"
-                                    data-testid="photo-context-input"
-                                />
-                            </div>
-                        </div>
-                    ) : null}
-
-                    <Button
-                        size="lg"
-                        className="w-full h-14 text-lg font-semibold"
-                        onClick={handleGenerateEstimate}
-                        disabled={!transcribedText.trim() && images.length === 0}
-                        data-testid="generate-estimate-button"
-                    >
-                        Generate Estimate
-                        <ArrowRight className="ml-2 h-5 w-5" />
-                    </Button>
-
-                    <Button
-                        variant="ghost"
-                        className="w-full"
-                        onClick={() => setStep("input")}
-                    >
-                        Back to Recording
-                    </Button>
-                </div>
+                <VerifyDetailsStep
+                    sourceLanguage={sourceLanguage}
+                    notesTextareaRef={notesTextareaRef}
+                    transcribedText={transcribedText}
+                    setTranscribedText={setTranscribedText}
+                    scopeDetailScore={scopeDetailScore}
+                    scopeDetailStatusClassName={scopeDetailStatusClassName}
+                    scopeDetailStatusLabel={scopeDetailStatusLabel}
+                    scopeDetailMessage={scopeDetailMessage}
+                    scopeGuidancePrompts={scopeGuidancePrompts}
+                    handleAddScopeGuidancePrompt={handleAddScopeGuidancePrompt}
+                    previewUrls={previewUrls}
+                    generateWorkflow={generateWorkflow}
+                    photoContext={photoContext}
+                    setPhotoContext={setPhotoContext}
+                    handleGenerateEstimate={handleGenerateEstimate}
+                    images={images}
+                    setStep={setStep}
+                />
             )}
 
             {step === "generating" && (
@@ -4096,41 +2693,12 @@ function NewEstimatePageContent() {
                         />
                     ) : null}
                     {revisionContext ? (
-                        <section
-                            className="field-card border-amber-300/25 bg-amber-500/10 p-3 sm:p-4"
-                            data-testid="customer-revision-context"
-                        >
-                            <div className="flex gap-3">
-                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-300/25 bg-amber-300/10 text-amber-100">
-                                    <MessageSquare className="h-4.5 w-4.5" />
-                                </span>
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-start justify-between gap-2">
-                                        <div className="min-w-0">
-                                            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-amber-100/75">
-                                                Revision request
-                                            </p>
-                                            <p className="mt-1 truncate text-sm font-semibold text-white" data-testid="customer-revision-customer">
-                                                {revisionCustomerLabel}
-                                            </p>
-                                        </div>
-                                        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-                                            <span className="rounded-md border border-amber-300/20 bg-slate-950/40 px-2 py-1 text-[10px] font-semibold text-amber-100">
-                                                {revisionOriginalLabel}
-                                            </span>
-                                            {revisionRequestedLabel ? (
-                                                <span className="rounded-md border border-amber-300/20 bg-slate-950/40 px-2 py-1 text-[10px] font-semibold text-amber-100">
-                                                    {revisionRequestedLabel}
-                                                </span>
-                                            ) : null}
-                                        </div>
-                                    </div>
-                                    <p className="mt-2 line-clamp-3 text-xs leading-5 text-slate-300" data-testid="customer-revision-note">
-                                        {revisionContext.note || "Customer asked for changes. Review the copied scope before sending this version."}
-                                    </p>
-                                </div>
-                            </div>
-                        </section>
+                        <RevisionContextCard
+                            revisionCustomerLabel={revisionCustomerLabel}
+                            revisionOriginalLabel={revisionOriginalLabel}
+                            revisionRequestedLabel={revisionRequestedLabel}
+                            revisionContext={revisionContext}
+                        />
                     ) : null}
                     <section className="field-panel overflow-hidden" data-testid="estimate-result-panel">
                         <div className="border-b border-white/10 px-4 py-4">
@@ -4163,385 +2731,61 @@ function NewEstimatePageContent() {
                         </div>
 
                         <div className="space-y-4 p-4">
-                            <div
-                                ref={resultQuickActionsRef}
-                                className="field-card space-y-2.5 p-2.5 sm:space-y-3 sm:p-3"
-                                data-testid="result-quick-actions"
-                            >
-                                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                    <div className="min-w-0">
-                                        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Finalize</p>
-                                        <p className="mt-1 text-sm font-semibold leading-5 text-white">
-                                            {hasClientDetails
-                                                ? sendReadinessIssues.length === 0
-                                                    ? "Review the essentials, then send the customer copy."
-                                                    : "Clear the remaining send checks before delivery."
-                                                : "Add customer details, then send the quote."}
-                                        </p>
-                                        <div
-                                            className={cn(
-                                                "mt-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold",
-                                                sendReadinessStatusClassName
-                                            )}
-                                            data-testid="result-send-readiness-status"
-                                        >
-                                            {sendReadinessIssues.length === 0 ? (
-                                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                            ) : (
-                                                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                                            )}
-                                            <span className="min-w-0 truncate">{sendReadinessStatusLabel}</span>
-                                        </div>
-                                        <p className="mt-1 hidden truncate text-xs text-slate-400 sm:block" data-testid="result-send-readiness-helper">
-                                            {sendReadinessHelper}
-                                        </p>
-                                    </div>
-                                    <div className="sr-only flex-wrap gap-1 text-[10px] font-semibold sm:not-sr-only sm:flex" data-testid="result-readiness-strip">
-                                        <span className={cn("rounded-md border px-1.5 py-0.5", resultClientStatusClassName)}>
-                                            {hasClientDetails ? "Client ready" : "Client needed"}
-                                        </span>
-                                        <span className={cn(
-                                            "rounded-md border px-1.5 py-0.5",
-                                            hasLineReviewIssues
-                                                ? "border-amber-300/25 bg-amber-400/10 text-amber-200"
-                                                : "border-blue-300/25 bg-blue-500/10 text-blue-200"
-                                        )}>
-                                            {resultLineReadinessLabel}
-                                        </span>
-                                        <span className={cn("rounded-md border px-1.5 py-0.5", resultDeliveryStatusClassName)}>
-                                            {hasDeliveryContact ? "Contact ready" : "Contact needed"}
-                                        </span>
-                                        <span className={cn("rounded-md border px-1.5 py-0.5", resultPaymentStatusClassName)}>
-                                            {hasAttachedPaymentLink ? "Payment ready" : "Payment optional"}
-                                        </span>
-                                        <span className={cn(
-                                            "rounded-md border px-1.5 py-0.5",
-                                            scopeDetailScore >= 3
-                                                ? "border-emerald-300/25 bg-emerald-400/10 text-emerald-100"
-                                                : "border-amber-300/25 bg-amber-400/10 text-amber-100"
-                                        )}>
-                                            {scopeDetailScore >= 3 ? "Scope checked" : "Scope check"}
-                                        </span>
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-2" data-testid="result-readiness-actions">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-11 justify-center rounded-lg border-blue-300/30 bg-blue-500/10 px-2 text-xs font-semibold text-blue-100 hover:bg-blue-500/20 hover:text-white sm:justify-start sm:px-3"
-                                        onClick={() => handleReviewLineItems()}
-                                        data-testid="result-review-lines-button"
-                                    >
-                                        <FileText className="mr-2 h-4 w-4" />
-                                        <span className="min-w-0 truncate sm:hidden">{resultLineReviewButtonShortLabel}</span>
-                                        <span className="hidden min-w-0 truncate sm:inline">{resultLineReviewButtonLabel}</span>
-                                    </Button>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-11 justify-center rounded-lg border-emerald-300/25 bg-emerald-500/10 px-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-500/20 hover:text-white sm:justify-start sm:px-3"
-                                        onClick={handlePaymentLinkQuickAction}
-                                        disabled={Boolean(isPreparingAuthRedirect)}
-                                        data-testid="result-payment-link-button"
-                                    >
-                                        {isPreparingAuthRedirect === "payment-link" ? (
-                                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        ) : (
-                                            <CreditCard className="mr-2 h-4 w-4" />
-                                        )}
-                                        <span className="min-w-0 truncate sm:hidden">{paymentQuickActionShortLabel}</span>
-                                        <span className="hidden min-w-0 truncate sm:inline">{paymentQuickActionLabel}</span>
-                                    </Button>
-                                </div>
-                                <div className="grid grid-cols-2 gap-2" data-testid="result-primary-actions">
-                                    {hasClientDetails && hasEmailDeliveryContact ? (
-                                        <>
-                                            {hasLineReviewIssues ? (
-                                                <Button
-                                                    size="sm"
-                                                    className="h-10 min-w-0 justify-center overflow-hidden rounded-lg px-2 text-sm font-semibold sm:h-11 sm:justify-start"
-                                                    onClick={() => handleReviewLineItems({ focusGate: true })}
-                                                    disabled={isTeamEstimateMode && !canEditTeamEstimate}
-                                                    aria-label="Fix line items before sending"
-                                                    data-testid="result-fix-lines-before-send-button"
-                                                >
-                                                    <FileText className="mr-2 h-4 w-4 shrink-0" />
-                                                    <span className="min-w-0 truncate">Fix lines</span>
-                                                </Button>
-                                            ) : (
-                                                <Button
-                                                    size="sm"
-                                                    className="h-10 min-w-0 justify-center overflow-hidden rounded-lg px-2 text-sm font-semibold sm:h-11 sm:justify-start"
-                                                    onClick={handleOpenEmailModal}
-                                                    disabled={isTeamEstimateMode && !canEditTeamEstimate}
-                                                    aria-label="Send to Customer"
-                                                    data-testid="result-quick-send-button"
-                                                >
-                                                    <Mail className="mr-2 h-4 w-4 shrink-0" />
-                                                    <span className="min-w-0 truncate sm:hidden">Email</span>
-                                                    <span className="hidden min-w-0 truncate sm:inline">Send to Customer</span>
-                                                </Button>
-                                            )}
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-10 min-w-0 justify-center overflow-hidden rounded-lg border-blue-300/30 bg-blue-500/10 px-2 text-sm font-semibold text-blue-100 hover:bg-blue-500/20 hover:text-white sm:h-11 sm:justify-start"
-                                                onClick={handleSave}
-                                                disabled={isSaving || teamEstimateLoading || teamSessionMutating || !canEditTeamEstimate}
-                                                aria-label={isSaving ? "Saving estimate" : "Save Estimate"}
-                                                data-testid="result-quick-save-button"
-                                            >
-                                                {isSaving ? (
-                                                    <>
-                                                        <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
-                                                        <span className="min-w-0 truncate">Saving...</span>
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Save className="mr-2 h-4 w-4 shrink-0" />
-                                                        <span className="min-w-0 truncate sm:hidden" data-testid="result-quick-save-label">Save</span>
-                                                        <span className="hidden min-w-0 truncate sm:inline">Save Estimate</span>
-                                                    </>
-                                                )}
-                                                </Button>
-                                        </>
-                                    ) : hasClientDetails ? (
-                                        <>
-                                            <Button
-                                                size="sm"
-                                                className="h-10 min-w-0 justify-center overflow-hidden rounded-lg px-2 text-sm font-semibold sm:h-11 sm:justify-start"
-                                                onClick={handleResultDeliveryContactQuickAction}
-                                                disabled={isTeamEstimateMode && !canEditTeamEstimate}
-                                                data-testid="result-add-contact-button"
-                                            >
-                                                <Mail className="mr-2 h-4 w-4 shrink-0" />
-                                                <span className="min-w-0 truncate sm:hidden">{resultEmailActionShortLabel}</span>
-                                                <span className="hidden min-w-0 truncate sm:inline">{resultEmailActionLabel}</span>
-                                            </Button>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-10 min-w-0 justify-center overflow-hidden rounded-lg border-blue-300/30 bg-blue-500/10 px-2 text-sm font-semibold text-blue-100 hover:bg-blue-500/20 hover:text-white sm:h-11 sm:justify-start"
-                                                onClick={handleSave}
-                                                disabled={isSaving || teamEstimateLoading || teamSessionMutating || !canEditTeamEstimate}
-                                                aria-label={isSaving ? "Saving estimate" : "Save Estimate"}
-                                                data-testid="result-quick-save-button"
-                                            >
-                                                {isSaving ? (
-                                                    <>
-                                                        <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
-                                                        <span className="min-w-0 truncate">Saving...</span>
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Save className="mr-2 h-4 w-4 shrink-0" />
-                                                        <span className="min-w-0 truncate sm:hidden" data-testid="result-quick-save-label">Save</span>
-                                                        <span className="hidden min-w-0 truncate sm:inline">Save Estimate</span>
-                                                    </>
-                                                )}
-                                            </Button>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Button
-                                                size="sm"
-                                                className="h-10 min-w-0 justify-center overflow-hidden rounded-lg px-2 text-sm font-semibold sm:h-11"
-                                                onClick={handleSave}
-                                                disabled={isSaving || teamEstimateLoading || teamSessionMutating || !canEditTeamEstimate}
-                                                aria-label={isSaving ? "Saving estimate" : "Save Estimate"}
-                                                data-testid="result-quick-save-button"
-                                            >
-                                                {isSaving ? (
-                                                    <>
-                                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                        Saving...
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <Save className="mr-2 h-4 w-4" />
-                                                        <span className="min-w-0 truncate sm:hidden" data-testid="result-quick-save-label">Save</span>
-                                                        <span className="hidden min-w-0 truncate sm:inline">Save Estimate</span>
-                                                    </>
-                                                )}
-                                            </Button>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-10 min-w-0 justify-center overflow-hidden rounded-lg border-blue-300/30 bg-blue-500/10 px-2 text-sm font-semibold text-blue-100 hover:bg-blue-500/20 hover:text-white sm:h-11"
-                                                onClick={handleClientDetailsQuickAction}
-                                                disabled={isTeamEstimateMode && !canEditTeamEstimate}
-                                                data-testid="result-client-details-button"
-                                            >
-                                                <Users className="mr-2 h-4 w-4" />
-                                                Add customer
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
-                                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="result-secondary-actions">
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-11 min-w-0 justify-start overflow-hidden rounded-lg border-white/10 bg-slate-950/70 px-3 text-sm text-white hover:bg-slate-900"
-                                        onClick={handleOpenSmsModal}
-                                        disabled={isTeamEstimateMode && !canEditTeamEstimate}
-                                        aria-label="Send via SMS"
-                                        title="Send via SMS"
-                                        data-testid="result-quick-sms-button"
-                                    >
-                                        <MessageSquare className="mr-2 h-4 w-4 shrink-0" />
-                                        <span className="min-w-0 truncate sm:hidden" data-testid="result-quick-sms-label">Text</span>
-                                        <span className="hidden min-w-0 truncate sm:inline">Text quote</span>
-                                    </Button>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-11 min-w-0 justify-start overflow-hidden rounded-lg border-white/10 bg-slate-950/70 px-3 text-sm text-white hover:bg-slate-900"
-                                        onClick={handleOpenPreview}
-                                        aria-label="Preview"
-                                        title="Preview"
-                                        data-testid="result-quick-preview-button"
-                                    >
-                                        <Eye className="mr-2 h-4 w-4 shrink-0" />
-                                        <span className="min-w-0 truncate sm:hidden" data-testid="result-quick-preview-label">View</span>
-                                        <span className="hidden min-w-0 truncate sm:inline">Preview</span>
-                                    </Button>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-11 min-w-0 justify-start overflow-hidden rounded-lg border-white/10 bg-slate-950/70 px-3 text-sm text-white hover:bg-slate-900"
-                                        onClick={handleDownloadPdf}
-                                        disabled={isDownloadingPdf}
-                                        aria-label={isDownloadingPdf ? "Creating PDF" : "Download PDF"}
-                                        title={isDownloadingPdf ? "Creating PDF" : "Download PDF"}
-                                        data-testid="result-quick-pdf-button"
-                                    >
-                                        {isDownloadingPdf ? (
-                                            <>
-                                                <Loader2 className="mr-2 h-4 w-4 shrink-0 animate-spin" />
-                                                <span className="min-w-0 truncate" data-testid="result-quick-pdf-label">PDF</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Download className="mr-2 h-4 w-4 shrink-0" />
-                                                <span className="min-w-0 truncate sm:hidden" data-testid="result-quick-pdf-label">PDF</span>
-                                                <span className="hidden min-w-0 truncate sm:inline">Download</span>
-                                            </>
-                                        )}
-                                    </Button>
-                                    <Button
-                                        variant={estimate.clientSignature ? "default" : "outline"}
-                                        size="sm"
-                                        className={cn(
-                                            "h-11 min-w-0 justify-start overflow-hidden rounded-lg px-3 text-sm hover:text-white",
-                                            estimate.clientSignature
-                                                ? "border-emerald-300/25 bg-emerald-500/15 text-emerald-100 hover:bg-emerald-500/20"
-                                                : "border-white/10 bg-slate-950/70 text-white hover:bg-slate-900"
-                                        )}
-                                        onClick={() => setIsSignatureModalOpen(true)}
-                                        aria-label={estimate.clientSignature ? "Signature Added" : "Sign & Accept"}
-                                        title={estimate.clientSignature ? "Signature Added" : "Sign & Accept"}
-                                        data-testid="result-quick-sign-button"
-                                    >
-                                        <PenTool className="mr-2 h-4 w-4 shrink-0" />
-                                        <span className="min-w-0 truncate" data-testid="result-quick-sign-label">
-                                            {estimate.clientSignature ? "Signed" : "Sign"}
-                                        </span>
-                                    </Button>
-                                </div>
-                            </div>
+                            <ResultQuickActions
+                                resultQuickActionsRef={resultQuickActionsRef}
+                                hasClientDetails={hasClientDetails}
+                                sendReadinessIssues={sendReadinessIssues}
+                                sendReadinessStatusClassName={sendReadinessStatusClassName}
+                                sendReadinessStatusLabel={sendReadinessStatusLabel}
+                                sendReadinessHelper={sendReadinessHelper}
+                                resultClientStatusClassName={resultClientStatusClassName}
+                                hasLineReviewIssues={hasLineReviewIssues}
+                                resultLineReadinessLabel={resultLineReadinessLabel}
+                                resultDeliveryStatusClassName={resultDeliveryStatusClassName}
+                                hasDeliveryContact={hasDeliveryContact}
+                                resultPaymentStatusClassName={resultPaymentStatusClassName}
+                                hasAttachedPaymentLink={hasAttachedPaymentLink}
+                                scopeDetailScore={scopeDetailScore}
+                                handleReviewLineItems={handleReviewLineItems}
+                                resultLineReviewButtonShortLabel={resultLineReviewButtonShortLabel}
+                                resultLineReviewButtonLabel={resultLineReviewButtonLabel}
+                                handlePaymentLinkQuickAction={handlePaymentLinkQuickAction}
+                                isPreparingAuthRedirect={isPreparingAuthRedirect}
+                                paymentQuickActionShortLabel={paymentQuickActionShortLabel}
+                                paymentQuickActionLabel={paymentQuickActionLabel}
+                                hasEmailDeliveryContact={hasEmailDeliveryContact}
+                                isTeamEstimateMode={isTeamEstimateMode}
+                                canEditTeamEstimate={canEditTeamEstimate}
+                                handleOpenEmailModal={handleOpenEmailModal}
+                                handleSave={handleSave}
+                                isSaving={isSaving}
+                                teamEstimateLoading={teamEstimateLoading}
+                                teamSessionMutating={teamSessionMutating}
+                                handleResultDeliveryContactQuickAction={handleResultDeliveryContactQuickAction}
+                                resultEmailActionShortLabel={resultEmailActionShortLabel}
+                                resultEmailActionLabel={resultEmailActionLabel}
+                                handleClientDetailsQuickAction={handleClientDetailsQuickAction}
+                                handleOpenSmsModal={handleOpenSmsModal}
+                                handleOpenPreview={handleOpenPreview}
+                                handleDownloadPdf={handleDownloadPdf}
+                                isDownloadingPdf={isDownloadingPdf}
+                                estimate={estimate}
+                                setIsSignatureModalOpen={setIsSignatureModalOpen}
+                            />
 
                             {shouldShowResultScopeConfidenceCard ? (
-                                <div
-                                    className={resultScopeConfidenceCardClassName}
-                                    data-testid="result-scope-confidence-card"
-                                >
-                                    <div className="flex items-start gap-3">
-                                        <span className={resultScopeConfidenceIconClassName}>
-                                            {hasConfirmedScopeAssumptions ? (
-                                                <CheckCircle2 className="h-4 w-4" />
-                                            ) : (
-                                                <AlertTriangle className="h-4 w-4" />
-                                            )}
-                                        </span>
-                                        <div className="min-w-0 flex-1">
-                                            <div className="flex flex-wrap items-start justify-between gap-2">
-                                                <div className="min-w-0">
-                                                    <p className={cn(
-                                                        "text-xs font-semibold uppercase tracking-[0.16em]",
-                                                        hasConfirmedScopeAssumptions ? "text-emerald-100/75" : "text-amber-100/75"
-                                                    )}>
-                                                        Estimate assumptions
-                                                    </p>
-                                                    <p className="mt-1 text-sm font-semibold text-white">
-                                                        Verify before sending
-                                                    </p>
-                                                </div>
-                                                <span
-                                                    className={cn(
-                                                        "shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold",
-                                                        resultScopeConfidenceClassName
-                                                    )}
-                                                    data-testid="result-scope-confidence-status"
-                                                >
-                                                    {resultScopeConfidenceLabel}
-                                                </span>
-                                            </div>
-                                            <p className="mt-2 text-xs leading-5 text-slate-300" data-testid="result-scope-confidence-helper">
-                                                {resultScopeConfidenceHelper}
-                                            </p>
-                                            <div className="mt-2 grid gap-1.5" data-testid="result-scope-assumption-list">
-                                                {scopeGuidancePrompts.map((prompt) => (
-                                                    <div
-                                                        key={prompt.id}
-                                                        className="flex min-h-8 items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/45 px-2.5 py-1.5 text-xs"
-                                                    >
-                                                        <span className="min-w-0 truncate text-slate-300">{prompt.title}</span>
-                                                        <span className={cn(
-                                                            "shrink-0 font-semibold",
-                                                            hasConfirmedScopeAssumptions ? "text-emerald-100" : "text-amber-100"
-                                                        )}>
-                                                            {resultScopeAssumptionActionLabel}
-                                                        </span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                            <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap">
-                                                <Button
-                                                    type="button"
-                                                    variant={hasConfirmedScopeAssumptions ? "default" : "outline"}
-                                                    size="sm"
-                                                    className={cn(
-                                                        "h-10 w-full rounded-lg sm:w-auto",
-                                                        hasConfirmedScopeAssumptions
-                                                            ? "border-emerald-300/25 bg-emerald-500/20 text-emerald-50 hover:bg-emerald-500/25"
-                                                            : "border-amber-300/25 bg-amber-400/10 text-amber-100 hover:bg-amber-400/15 hover:text-white"
-                                                    )}
-                                                    onClick={handleConfirmScopeAssumptions}
-                                                    disabled={hasConfirmedScopeAssumptions}
-                                                    data-testid="result-confirm-scope-assumptions-button"
-                                                >
-                                                    <CheckCircle2 className="mr-2 h-4 w-4" />
-                                                    {hasConfirmedScopeAssumptions ? "Scope reviewed" : "Confirm scope"}
-                                                </Button>
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="h-10 w-full rounded-lg border-white/10 bg-slate-950/55 text-slate-100 hover:bg-slate-900 hover:text-white sm:w-auto"
-                                                    onClick={handleReviewSourceNotes}
-                                                    data-testid="result-edit-source-notes-button"
-                                                >
-                                                    <ClipboardList className="mr-2 h-4 w-4" />
-                                                    Edit source notes
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
+                                <ScopeConfidenceCard
+                                    resultScopeConfidenceCardClassName={resultScopeConfidenceCardClassName}
+                                    resultScopeConfidenceIconClassName={resultScopeConfidenceIconClassName}
+                                    hasConfirmedScopeAssumptions={hasConfirmedScopeAssumptions}
+                                    resultScopeConfidenceClassName={resultScopeConfidenceClassName}
+                                    resultScopeConfidenceLabel={resultScopeConfidenceLabel}
+                                    resultScopeConfidenceHelper={resultScopeConfidenceHelper}
+                                    scopeGuidancePrompts={scopeGuidancePrompts}
+                                    resultScopeAssumptionActionLabel={resultScopeAssumptionActionLabel}
+                                    handleConfirmScopeAssumptions={handleConfirmScopeAssumptions}
+                                    handleReviewSourceNotes={handleReviewSourceNotes}
+                                />
                             ) : null}
 
                             {estimate.photoAnalysis ? (
@@ -4567,168 +2811,33 @@ function NewEstimatePageContent() {
                                 />
                             ) : null}
                             {/* Client Info */}
-                            <div
-                                ref={resultClientCardRef}
-                                className={cn(
-                                    "field-card scroll-mt-24 scroll-mb-28",
-                                    shouldShowResultClientDetailsEditor ? "grid gap-2 p-3 sm:grid-cols-2" : "p-2.5"
-                                )}
-                                data-testid="result-client-details-card"
-                            >
-                                {!shouldShowResultClientDetailsEditor ? (
-                                    <div
-                                        className="flex items-center justify-between gap-3"
-                                        data-testid="result-client-details-collapsed"
-                                    >
-                                        <div className="flex min-w-0 items-center gap-2">
-                                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-300/20 bg-amber-400/10 text-amber-100">
-                                                <Users className="h-4 w-4" />
-                                            </span>
-                                            <div className="min-w-0">
-                                                <p className="truncate text-sm font-semibold text-white">Customer needed</p>
-                                                <p className="truncate text-xs text-slate-400">Add name, email, or phone.</p>
-                                            </div>
-                                        </div>
-                                        <div className="flex shrink-0 items-center gap-1">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                className="h-11 min-w-11 rounded-lg px-3 text-xs"
-                                                onClick={handleClientDetailsQuickAction}
-                                                data-testid="result-client-details-inline-add"
-                                            >
-                                                Add
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                className="h-11 min-w-11 rounded-lg px-3 text-xs text-blue-300 hover:bg-blue-500/10"
-                                                onClick={openClientLoadDialog}
-                                                data-testid="result-load-client-button"
-                                            >
-                                                Load
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <>
-                                        <div>
-                                            <div className="mb-1 flex items-center justify-between">
-                                                <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Client</label>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="px-3 text-[11px] text-blue-300 hover:bg-blue-500/10"
-                                                    onClick={openClientLoadDialog}
-                                                    data-testid="result-load-client-button"
-                                                >
-                                                    <Users className="h-3 w-3 mr-1" /> Load
-                                                </Button>
-                                            </div>
-                                            <Input
-                                                ref={resultClientNameInputRef}
-                                                value={clientName}
-                                                onChange={(e) => {
-                                                    setClientName(e.target.value)
-                                                    setClientEmail("")
-                                                    setClientPhone("")
-                                                    if (!revisionContext) setClientNotes("")
-                                                    setIsClientContactEditorOpen(false)
-                                                    setIsResultContactEditorOpen(false)
-                                                    setIsResultClientDetailsOpen(true)
-                                                }}
-                                                placeholder="Enter client name"
-                                                aria-label="Client name"
-                                                className="mt-1 h-11 rounded-lg border-white/10 bg-slate-950/75 text-sm text-white placeholder:text-slate-500"
-                                                data-testid="result-client-name-input"
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Address</label>
-                                            <Input
-                                                value={clientAddress}
-                                                onChange={(e) => setClientAddress(e.target.value)}
-                                                placeholder="Enter client address"
-                                                aria-label="Client address"
-                                                className="mt-1 h-11 rounded-lg border-white/10 bg-slate-950/75 text-sm text-white placeholder:text-slate-500"
-                                                data-testid="result-client-address-input"
-                                            />
-                                        </div>
-                                        {hasDeliveryContact && !hasInvalidDeliveryContactValue && !isResultContactEditorOpen ? (
-                                            <div
-                                                className="sm:col-span-2 flex flex-col gap-2 rounded-lg border border-blue-300/15 bg-blue-500/10 p-2.5 sm:flex-row sm:items-center sm:justify-between"
-                                                data-testid="result-client-delivery-summary"
-                                            >
-                                                <div className="min-w-0">
-                                                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-blue-100/75">
-                                                        Delivery contact
-                                                    </p>
-                                                    <div className="mt-1 flex min-w-0 flex-wrap gap-1.5 text-[11px] font-medium text-blue-50">
-                                                        {trimmedClientEmail ? (
-                                                            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-blue-200/15 bg-slate-950/45 px-2 py-1">
-                                                                <Mail className="h-3 w-3 shrink-0 text-blue-200" />
-                                                                <span className="min-w-0 truncate">{trimmedClientEmail}</span>
-                                                            </span>
-                                                        ) : null}
-                                                        {trimmedClientPhone ? (
-                                                            <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border border-blue-200/15 bg-slate-950/45 px-2 py-1">
-                                                                <Phone className="h-3 w-3 shrink-0 text-blue-200" />
-                                                                <span className="min-w-0 truncate">{trimmedClientPhone}</span>
-                                                            </span>
-                                                        ) : null}
-                                                    </div>
-                                                </div>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    className="shrink-0 self-start rounded-lg border border-blue-300/20 bg-blue-500/10 px-3 text-xs font-semibold text-blue-100 hover:bg-blue-500/15 sm:self-center"
-                                                    onClick={() => setIsResultContactEditorOpen(true)}
-                                                    data-testid="result-edit-delivery-contact-button"
-                                                >
-                                                    <Mail className="mr-1 h-3 w-3" />
-                                                    Edit contact
-                                                </Button>
-                                            </div>
-                                        ) : null}
-                                        {shouldShowResultDeliveryContactFields ? (
-                                            <>
-                                                <div>
-                                                    <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">Delivery email</label>
-                                                    <Input
-                                                        ref={resultClientEmailInputRef}
-                                                        type="email"
-                                                        value={clientEmail}
-                                                        onChange={(event) => {
-                                                            setIsResultContactEditorOpen(true)
-                                                            setClientEmail(event.target.value)
-                                                        }}
-                                                        placeholder="Email for PDF"
-                                                        aria-label="Delivery email"
-                                                        className="mt-1 h-11 rounded-lg border-white/10 bg-slate-950/75 text-sm text-white placeholder:text-slate-500"
-                                                        data-testid="result-client-email-input"
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-400">SMS phone</label>
-                                                    <Input
-                                                        type="tel"
-                                                        value={clientPhone}
-                                                        onChange={(event) => {
-                                                            setIsResultContactEditorOpen(true)
-                                                            setClientPhone(event.target.value)
-                                                        }}
-                                                        placeholder="Phone for SMS"
-                                                        aria-label="SMS phone"
-                                                        className="mt-1 h-11 rounded-lg border-white/10 bg-slate-950/75 text-sm text-white placeholder:text-slate-500"
-                                                        data-testid="result-client-phone-input"
-                                                    />
-                                                </div>
-                                            </>
-                                        ) : null}
-                                    </>
-                                )}
-                            </div>
+                            <ResultClientCard
+                                resultClientCardRef={resultClientCardRef}
+                                shouldShowResultClientDetailsEditor={shouldShowResultClientDetailsEditor}
+                                handleClientDetailsQuickAction={handleClientDetailsQuickAction}
+                                openClientLoadDialog={openClientLoadDialog}
+                                resultClientNameInputRef={resultClientNameInputRef}
+                                clientName={clientName}
+                                setClientName={setClientName}
+                                setClientEmail={setClientEmail}
+                                setClientPhone={setClientPhone}
+                                revisionContext={revisionContext}
+                                setClientNotes={setClientNotes}
+                                setIsClientContactEditorOpen={setIsClientContactEditorOpen}
+                                setIsResultContactEditorOpen={setIsResultContactEditorOpen}
+                                setIsResultClientDetailsOpen={setIsResultClientDetailsOpen}
+                                clientAddress={clientAddress}
+                                setClientAddress={setClientAddress}
+                                hasDeliveryContact={hasDeliveryContact}
+                                hasInvalidDeliveryContactValue={hasInvalidDeliveryContactValue}
+                                isResultContactEditorOpen={isResultContactEditorOpen}
+                                trimmedClientEmail={trimmedClientEmail}
+                                trimmedClientPhone={trimmedClientPhone}
+                                shouldShowResultDeliveryContactFields={shouldShowResultDeliveryContactFields}
+                                resultClientEmailInputRef={resultClientEmailInputRef}
+                                clientEmail={clientEmail}
+                                clientPhone={clientPhone}
+                            />
 
                             <div className="field-card p-3" data-testid="summary-note-card">
                                 <label className="mb-2 block text-xs font-semibold uppercase tracking-[0.16em] text-slate-400" htmlFor="summary-note-textarea">Summary note</label>
@@ -4760,86 +2869,20 @@ function NewEstimatePageContent() {
                             />
 
                             {/* Payment Link Toggle */}
-                            <div className="field-card mt-3 space-y-2 p-2 sm:mt-4 sm:space-y-3 sm:p-3" data-testid="payment-link-card">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="flex min-w-0 gap-2">
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-300/25 bg-blue-500/10 text-blue-200 sm:h-9 sm:w-9">
-                                            <CreditCard className="h-4 w-4" />
-                                        </span>
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-semibold text-white">Customer payment</p>
-                                            <p className="mt-0.5 overflow-hidden break-words text-xs leading-5 text-slate-400 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] [overflow-wrap:anywhere]" data-testid="payment-link-helper">
-                                                {paymentLinkHelper}
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <span
-                                        className={`shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold ${paymentLinkStatusClassName}`}
-                                        data-testid="payment-link-status"
-                                    >
-                                        {paymentLinkStatusLabel}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-slate-950/55 px-3 py-1.5">
-                                    <div className="min-w-0">
-                                        <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">Payment link</p>
-                                        <p className="mt-0.5 break-words text-sm text-slate-200 [overflow-wrap:anywhere]" data-testid="payment-link-label">
-                                            {paymentLinkLabel}
-                                        </p>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        role="switch"
-                                        aria-checked={includePaymentLink}
-                                        aria-label={includePaymentLink ? "Remove payment link" : "Add payment link"}
-                                        data-testid="payment-link-switch"
-                                        onClick={() => void handlePaymentLinkSwitch()}
-                                        disabled={isGeneratingPaymentLink || isOffline || Boolean(isPreparingAuthRedirect)}
-                                        className={`relative inline-flex h-11 w-16 shrink-0 items-center rounded-full transition-colors ${includePaymentLink ? "bg-blue-500" : "bg-slate-700"
-                                            } ${isGeneratingPaymentLink || isOffline || isPreparingAuthRedirect ? "opacity-50" : ""}`}
-                                    >
-                                        <span
-                                            className={`inline-block h-8 w-8 transform rounded-full bg-white transition-transform ${includePaymentLink ? "translate-x-7" : "translate-x-1.5"
-                                                }`}
-                                        />
-                                    </button>
-                                </div>
-                                {paymentLinkIssue && !hasAttachedPaymentLink ? (
-                                    <div
-                                        className="flex flex-col gap-3 rounded-lg border border-amber-300/20 bg-amber-400/10 p-3 sm:flex-row sm:items-center sm:justify-between"
-                                        data-testid="payment-link-issue"
-                                        role="alert"
-                                    >
-                                        <div className="flex min-w-0 gap-2">
-                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
-                                            <div className="min-w-0">
-                                                <p className="break-words text-sm font-semibold text-amber-100 [overflow-wrap:anywhere]" data-testid="payment-link-issue-title">{paymentLinkIssue.title}</p>
-                                                <p className="mt-1 break-words text-xs leading-5 text-amber-100/75 [overflow-wrap:anywhere]" data-testid="payment-link-issue-message">{paymentLinkIssue.message}</p>
-                                            </div>
-                                        </div>
-                                        <div className="grid w-full grid-cols-2 gap-2 sm:w-auto sm:flex sm:shrink-0" data-testid="payment-link-issue-actions">
-                                            {paymentLinkIssue.actionHref && paymentLinkIssue.actionLabel ? (
-                                                <Button asChild size="sm" className="h-11 w-full rounded-lg sm:w-auto" data-testid="payment-link-profile-action">
-                                                    <NextLink href={paymentLinkIssue.actionHref}>
-                                                        {paymentLinkIssue.actionLabel}
-                                                    </NextLink>
-                                                </Button>
-                                            ) : null}
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-11 w-full rounded-lg border-amber-300/20 bg-slate-950/70 text-amber-100 hover:bg-amber-400/10 sm:w-auto"
-                                                onClick={() => void openPaymentLinkSetup()}
-                                                disabled={isGeneratingPaymentLink || isOffline || Boolean(isPreparingAuthRedirect)}
-                                                data-testid="payment-link-retry-action"
-                                            >
-                                                Retry
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : null}
-                            </div>
+                            <PaymentLinkCard
+                                paymentLinkHelper={paymentLinkHelper}
+                                paymentLinkStatusClassName={paymentLinkStatusClassName}
+                                paymentLinkStatusLabel={paymentLinkStatusLabel}
+                                paymentLinkLabel={paymentLinkLabel}
+                                includePaymentLink={includePaymentLink}
+                                handlePaymentLinkSwitch={handlePaymentLinkSwitch}
+                                isGeneratingPaymentLink={isGeneratingPaymentLink}
+                                isOffline={isOffline}
+                                isPreparingAuthRedirect={isPreparingAuthRedirect}
+                                paymentLinkIssue={paymentLinkIssue}
+                                hasAttachedPaymentLink={hasAttachedPaymentLink}
+                                openPaymentLinkSetup={openPaymentLinkSetup}
+                            />
 
                             {/* Payment Option Modal */}
                             {estimate && (
@@ -4926,197 +2969,29 @@ function NewEstimatePageContent() {
                                     }}
                                 />
                             )}
-                            <div className="field-card mt-3 space-y-2.5 p-2.5 sm:mt-4 sm:space-y-3 sm:p-3" data-testid="handoff-actions-card">
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="flex min-w-0 gap-2">
-                                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-blue-300/25 bg-blue-500/10 text-blue-200 sm:h-9 sm:w-9">
-                                            <FileText className="h-4 w-4" />
-                                        </span>
-                                        <div className="min-w-0">
-                                            <p className="text-sm font-semibold text-white">Delivery</p>
-                                            <p className="mt-0.5 text-xs leading-5 text-slate-400" data-testid="handoff-actions-helper">
-                                                {handoffHelper}
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <span
-                                        className={cn("shrink-0 rounded-lg border px-2 py-1 text-[11px] font-semibold", handoffStatusClassName)}
-                                        data-testid="handoff-actions-status"
-                                    >
-                                        {hasHandoffScopeAssumptions ? (
-                                            <span data-testid="handoff-scope-assumptions-status">{handoffStatusLabel}</span>
-                                        ) : handoffStatusLabel}
-                                    </span>
-                                </div>
-                                <div className="grid grid-cols-3 gap-1.5 text-xs font-semibold" data-testid="handoff-actions-summary">
-                                    <div className="flex h-8 items-center justify-center rounded-lg border border-emerald-300/20 bg-emerald-400/10 px-2 text-emerald-100 sm:h-9">
-                                        <p className="flex min-w-0 items-center gap-1" data-testid="handoff-pdf-status">
-                                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                            <span className="truncate">Ready</span>
-                                        </p>
-                                    </div>
-                                    <div className={`flex h-8 items-center justify-center rounded-lg border px-2 sm:h-9 ${handoffPaymentStatusClassName}`}>
-                                        <p className="flex min-w-0 items-center gap-1" data-testid="handoff-payment-status">
-                                            <CreditCard className="h-3.5 w-3.5 shrink-0" />
-                                            <span className="truncate">{handoffPaymentStatusLabel}</span>
-                                        </p>
-                                    </div>
-                                    <div className={`flex h-8 items-center justify-center rounded-lg border px-2 sm:h-9 ${subscription ? "border-emerald-300/20 bg-emerald-400/10 text-emerald-100" : "border-white/10 bg-slate-950/55 text-slate-300"}`}>
-                                        <p className="flex min-w-0 items-center gap-1" data-testid="handoff-referral-status">
-                                            <LinkIcon className="h-3.5 w-3.5 shrink-0" />
-                                            <span className="truncate">{referralHandoffStatusLabel}</span>
-                                        </p>
-                                    </div>
-                                </div>
-                                {pdfDeliveryIssue ? (
-                                    <div
-                                        className="rounded-lg border border-amber-300/25 bg-amber-400/10 p-3 text-amber-50"
-                                        data-testid="pdf-delivery-issue"
-                                        role="alert"
-                                    >
-                                        <div className="flex items-start gap-2">
-                                            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-100" />
-                                            <div className="min-w-0">
-                                                <p className="text-sm font-semibold" data-testid="pdf-delivery-issue-title">{pdfDeliveryIssue.title}</p>
-                                                <p className="mt-1 text-xs leading-5 text-amber-50/80" data-testid="pdf-delivery-issue-message">
-                                                    {pdfDeliveryIssue.message}
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                                            <Button
-                                                type="button"
-                                                size="sm"
-                                                className="h-11 rounded-lg"
-                                                onClick={() => void handleShare()}
-                                                disabled={isSharing}
-                                                data-testid="pdf-delivery-retry-share-action"
-                                            >
-                                                {isSharing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-                                                Retry share
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-11 rounded-lg border-amber-200/25 bg-slate-950/50 text-amber-50 hover:bg-slate-900 hover:text-white"
-                                                onClick={() => void handleDownloadPdf()}
-                                                disabled={isDownloadingPdf}
-                                                data-testid="pdf-delivery-download-action"
-                                            >
-                                                {isDownloadingPdf ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
-                                                Download PDF
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className="h-11 rounded-lg border-amber-200/25 bg-slate-950/50 text-amber-50 hover:bg-slate-900 hover:text-white"
-                                                onClick={handleOpenPreview}
-                                                data-testid="pdf-delivery-preview-action"
-                                            >
-                                                <Eye className="mr-2 h-4 w-4" />
-                                                Preview PDF
-                                            </Button>
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                className="h-11 rounded-lg text-amber-50 hover:bg-amber-400/10 hover:text-white"
-                                                onClick={() => setPdfDeliveryIssue(null)}
-                                                data-testid="pdf-delivery-dismiss-action"
-                                            >
-                                                <X className="mr-2 h-4 w-4" />
-                                                Keep editing
-                                            </Button>
-                                        </div>
-                                    </div>
-                                ) : null}
-                                {!subscription ? (
-                                    <div
-                                        className="flex min-h-10 items-center gap-2 rounded-lg border border-amber-300/20 bg-amber-400/10 px-2.5 py-1.5 sm:justify-between sm:py-2"
-                                        data-testid="handoff-referral-signin"
-                                    >
-                                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-200" />
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate text-[13px] font-semibold text-amber-100">Sign in to copy invites</p>
-                                            <p className="sr-only text-[11px] leading-4 text-amber-100/75 sm:not-sr-only sm:mt-0.5 sm:truncate">
-                                                    We will save this draft and bring you back after sign-in.
-                                            </p>
-                                        </div>
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            className="shrink-0 rounded-lg px-3 text-xs"
-                                            onClick={handleReferralSignIn}
-                                            disabled={Boolean(isPreparingAuthRedirect)}
-                                            data-testid="handoff-referral-signin-action"
-                                        >
-                                            {isPreparingAuthRedirect === "referral-invite" ? (
-                                                <>
-                                                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                    Saving draft
-                                                </>
-                                            ) : (
-                                                <>
-                                                <LogIn className="mr-2 h-4 w-4" />
-                                                Sign in
-                                                </>
-                                            )}
-                                        </Button>
-                                    </div>
-                                ) : null}
-                                <div className="grid grid-cols-2 gap-2">
-                                    <Button
-                                        variant="outline"
-                                        className="h-10 justify-center rounded-lg border-blue-300/30 bg-blue-500/10 px-2.5 py-2 text-left text-blue-100 hover:bg-blue-500/20 hover:text-white sm:h-auto sm:min-h-[58px] sm:justify-start sm:px-3 sm:py-2.5"
-                                        onClick={handleShare}
-                                        disabled={isSharing}
-                                        data-testid="result-share-pdf-button"
-                                    >
-                                        {isSharing ? (
-                                            <>
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                Sharing...
-                                            </>
-                                        ) : (
-                                            <>
-                                                <Share2 className="mr-2 h-4 w-4 shrink-0" />
-                                                <span className="min-w-0">
-                                                    <span className="block truncate text-sm font-semibold">Share PDF</span>
-                                                    <span className="sr-only truncate text-xs font-normal text-blue-100/70 sm:not-sr-only sm:block">
-                                                        {sharePdfHelper}
-                                                    </span>
-                                                </span>
-                                            </>
-                                        )}
-                                    </Button>
-                                    <Button
-                                        variant="outline"
-                                        className="h-10 justify-center rounded-lg border-white/10 bg-slate-950/70 px-2.5 py-2 text-left text-slate-300 hover:bg-slate-900 hover:text-white sm:h-auto sm:min-h-[58px] sm:justify-start sm:px-3 sm:py-2.5"
-                                        onClick={handleCopyReferralLink}
-                                        disabled={isCopyingReferral}
-                                        data-testid="result-referral-link-button"
-                                    >
-                                        {isCopyingReferral ? (
-                                            <>
-                                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                                Preparing...
-                                            </>
-                                        ) : (
-                                            <>
-                                                <LinkIcon className="mr-2 h-4 w-4 shrink-0" />
-                                                <span className="min-w-0">
-                                                    <span className="block truncate text-sm font-semibold">Copy invite</span>
-                                                    <span className="sr-only truncate text-xs font-normal text-slate-400 sm:not-sr-only sm:block">
-                                                        {referralButtonHelper}
-                                                    </span>
-                                                </span>
-                                            </>
-                                        )}
-                                    </Button>
-                                </div>
-                            </div>
+                            <HandoffActionsCard
+                                handoffHelper={handoffHelper}
+                                handoffStatusClassName={handoffStatusClassName}
+                                hasHandoffScopeAssumptions={hasHandoffScopeAssumptions}
+                                handoffStatusLabel={handoffStatusLabel}
+                                handoffPaymentStatusClassName={handoffPaymentStatusClassName}
+                                handoffPaymentStatusLabel={handoffPaymentStatusLabel}
+                                subscription={subscription}
+                                referralHandoffStatusLabel={referralHandoffStatusLabel}
+                                pdfDeliveryIssue={pdfDeliveryIssue}
+                                handleShare={handleShare}
+                                isSharing={isSharing}
+                                handleDownloadPdf={handleDownloadPdf}
+                                isDownloadingPdf={isDownloadingPdf}
+                                handleOpenPreview={handleOpenPreview}
+                                setPdfDeliveryIssue={setPdfDeliveryIssue}
+                                handleReferralSignIn={handleReferralSignIn}
+                                isPreparingAuthRedirect={isPreparingAuthRedirect}
+                                sharePdfHelper={sharePdfHelper}
+                                handleCopyReferralLink={handleCopyReferralLink}
+                                isCopyingReferral={isCopyingReferral}
+                                referralButtonHelper={referralButtonHelper}
+                            />
 
                             {isPreviewOpen && (
                                 <PDFPreviewModal
