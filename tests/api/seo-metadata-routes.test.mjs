@@ -67,6 +67,7 @@ describe("SEO metadata routes", () => {
       "/receipts",
       "/time-tracking",
       "/history",
+      "/jobs",
       "/clients",
       "/automation",
       "/payment-success",

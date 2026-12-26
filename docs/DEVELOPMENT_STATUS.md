@@ -43,6 +43,7 @@ More 메뉴(`components/more-menu.tsx`): Drafts, Clients, History, Time Tracking
 | `/clients` | 고객 목록·검색·편집, "다음 견적" 바로가기 | IndexedDB (견적 동기화 때 Supabase로) |
 | `/receipts` | 영수증 촬영·입력 → 비용 기반 견적 | IndexedDB만 |
 | `/time-tracking` | 작업 타이머, 일·주 합계 → 견적 | IndexedDB만 |
+| `/jobs` | Job Desk 5개 탭: 작업별 실제 이익, 예산에 맞춰 줄이기, 자재 장보기 목록, 재방문할 고객, 견적 시간 대 실제 시간 (`lib/job-desk/`) | IndexedDB + localStorage만 |
 | `/automation` | 자동화 봇 토글, `job_queue` 최근 10건 | Supabase |
 | `/profile` | 사업자 정보·로고·세금·PDF 템플릿·단가표·언어·추천·Stripe Connect 연결 | Supabase |
 | `/pricing` | 요금제·결제·구독 포털, 가격 실험 offer | Stripe |

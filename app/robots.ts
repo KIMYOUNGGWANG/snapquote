@@ -17,6 +17,7 @@ export default function robots(): MetadataRoute.Robots {
                     '/receipts',
                     '/time-tracking',
                     '/history',
+                    '/jobs',
                     '/clients',
                     '/automation',
                     '/payment-success',
