@@ -32,6 +32,7 @@ import {
     type QuickBooksStatusResponse,
 } from "@/lib/quickbooks"
 import { hasPdfBrandingAccess, hasPdfTemplateAccess } from "@/lib/pdf-branding"
+import { buildRevisionContext, storeDuplicateEstimate } from "@/lib/estimates/duplicate"
 import { getAllItemsFromEstimate } from "@/lib/estimates/math"
 import { getDraftSendReadiness, hasScopeAssumptionsConfirmed, isCaptureOnlyDraft, isDraftEstimate, needsScopeAssumptionsReview } from "@/lib/estimates/draft-state"
 import { cn } from "@/lib/utils"
@@ -779,20 +780,7 @@ function HistoryPageContent() {
     }
 
     const handleDuplicate = (estimate: LocalEstimate) => {
-        const duplicateData = {
-            items: estimate.items,
-            sections: estimate.sections,
-            summary_note: estimate.summary_note,
-            payment_terms: estimate.payment_terms,
-            closing_note: estimate.closing_note,
-            clientName: estimate.clientName,
-            clientAddress: estimate.clientAddress,
-            clientEmail: estimate.clientEmail,
-            clientPhone: estimate.clientPhone,
-            clientNotes: estimate.clientNotes,
-            taxRate: estimate.taxRate
-        }
-        localStorage.setItem('duplicate_estimate', JSON.stringify(duplicateData))
+        storeDuplicateEstimate(estimate)
         router.push('/new-estimate')
     }
 
@@ -806,27 +794,10 @@ function HistoryPageContent() {
             .filter((value) => typeof value === "string" && value.trim())
             .join("\n\n")
 
-        localStorage.setItem('duplicate_estimate', JSON.stringify({
-            items: estimate.items,
-            sections: estimate.sections,
-            summary_note: estimate.summary_note,
-            payment_terms: estimate.payment_terms,
-            closing_note: estimate.closing_note,
-            clientName: estimate.clientName,
-            clientAddress: estimate.clientAddress,
-            clientEmail: estimate.clientEmail,
-            clientPhone: estimate.clientPhone,
+        storeDuplicateEstimate(estimate, {
             clientNotes,
-            taxRate: estimate.taxRate,
-            revisionContext: {
-                originalEstimateId: estimate.id,
-                originalEstimateNumber: estimate.estimateNumber,
-                requestedAt: estimate.customerChangeRequestedAt,
-                customerName: estimate.customerPortalName || estimate.clientName,
-                customerEmail: estimate.customerPortalEmail || estimate.clientEmail,
-                note: customerRequestNote || undefined,
-            },
-        }))
+            revisionContext: buildRevisionContext(estimate),
+        })
         router.push('/new-estimate?mode=manual')
     }, [router])
 
