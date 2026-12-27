@@ -150,23 +150,6 @@ export interface BusinessInfo {
 }
 
 // Estimates (IndexedDB)
-// Save all estimates (for Restore)
-export async function saveEstimates(estimates: LocalEstimate[]): Promise<void> {
-    const db = await initDB()
-    const tx = db.transaction('estimates', 'readwrite')
-    const store = tx.objectStore('estimates')
-    await store.clear() // Wipe existing
-    for (const est of estimates) {
-        // Ensure strictly typed for DB
-        await store.put({
-            ...est,
-            synced: est.synced ?? false
-        })
-    }
-    await tx.done
-    emitOfflineQueueChanged()
-}
-
 export async function saveEstimate(estimate: LocalEstimate): Promise<void> {
     const now = new Date().toISOString()
     await saveEstimateToDB({
@@ -197,18 +180,6 @@ export async function deleteEstimate(id: string) {
 export async function getDraftEstimates(): Promise<LocalEstimate[]> {
     const estimates = await getEstimates()
     return estimates.filter(e => e.status === 'draft' || !e.status)  // Include legacy estimates without status
-}
-
-// NEW: Get only sent estimates
-export async function getSentEstimates(): Promise<LocalEstimate[]> {
-    const estimates = await getEstimates()
-    return estimates.filter(e => e.status === 'sent' && !isEstimatePaidLike(e))
-}
-
-// NEW: Get only paid estimates
-export async function getPaidEstimates(): Promise<LocalEstimate[]> {
-    const estimates = await getEstimates()
-    return estimates.filter(isEstimatePaidLike)
 }
 
 // NEW: Update estimate status (Legacy)
@@ -313,22 +284,4 @@ export function clearAllEstimates() {
     // Also clear IndexedDB
     indexedDB.deleteDatabase('snapquote-db')
     emitOfflineQueueChanged()
-}
-
-// Onboarding
-const ONBOARDING_KEY = "snapquote_onboarding_completed"
-
-export function isFirstVisit(): boolean {
-    if (typeof window === 'undefined') return false
-    return localStorage.getItem(ONBOARDING_KEY) !== "true"
-}
-
-export function markOnboardingCompleted(): void {
-    if (typeof window === 'undefined') return
-    localStorage.setItem(ONBOARDING_KEY, "true")
-}
-
-export function resetOnboarding(): void {
-    if (typeof window === 'undefined') return
-    localStorage.removeItem(ONBOARDING_KEY)
 }

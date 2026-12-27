@@ -75,7 +75,7 @@ interface SnapQuoteDB extends DBSchema {
         value: PriceListItem;
         indexes: { 'by-category': PriceCategory; 'by-name': string };
     };
-    // NEW: Receipt Storage for daily use
+    // No screen writes receipts or timeEntries any more; the stores stay so data on existing devices is not dropped.
     receipts: {
         key: string;
         value: {
@@ -90,7 +90,6 @@ interface SnapQuoteDB extends DBSchema {
         };
         indexes: { 'by-date': string };
     };
-    // NEW: Time Tracking for daily use
     timeEntries: {
         key: string;
         value: {
@@ -198,17 +197,6 @@ export async function getEstimatesFromDB() {
     return db.getAllFromIndex('estimates', 'by-date');
 }
 
-// ============ PHOTOS ============
-export async function savePhotoToDB(photo: { id: string; estimateId: string; blob: Blob }) {
-    const db = await initDB();
-    return db.put('photos', { ...photo, createdAt: new Date().toISOString() });
-}
-
-export async function getPhotosForEstimate(estimateId: string) {
-    const db = await initDB();
-    return db.getAllFromIndex('photos', 'by-estimate', estimateId);
-}
-
 // ============ PENDING AUDIO (NEW) ============
 export interface PendingAudio {
     id: string;
@@ -231,11 +219,6 @@ export async function savePendingAudio(audio: { id: string; blob: Blob; mimeType
     return audio.id;
 }
 
-export async function getPendingAudio(id: string): Promise<PendingAudio | undefined> {
-    const db = await initDB();
-    return db.get('pendingAudio', id);
-}
-
 export async function getAllPendingAudio(): Promise<PendingAudio[]> {
     const db = await initDB();
     return db.getAllFromIndex('pendingAudio', 'by-date');
@@ -246,43 +229,13 @@ export async function getUnprocessedAudio(): Promise<PendingAudio[]> {
     return all.filter((audio) => audio.processed !== true);
 }
 
-export async function markAudioProcessed(id: string, transcription: string): Promise<void> {
-    const db = await initDB();
-    const audio = await db.get('pendingAudio', id);
-    if (audio) {
-        await db.put('pendingAudio', { ...audio, processed: true, transcription });
-        emitOfflineQueueChanged();
-    }
-}
-
 export async function deletePendingAudio(id: string): Promise<void> {
     const db = await initDB();
     await db.delete('pendingAudio', id);
     emitOfflineQueueChanged();
 }
 
-export async function clearProcessedAudio(): Promise<void> {
-    const db = await initDB();
-    const processed = (await getAllPendingAudio()).filter((audio) => audio.processed === true);
-    for (const audio of processed) {
-        await db.delete('pendingAudio', audio.id);
-    }
-    emitOfflineQueueChanged();
-}
-
 // ============ PRICE LIST ============
-// Bulk save price list (for Restore)
-export async function savePriceList(items: PriceListItem[]): Promise<void> {
-    const db = await initDB()
-    const tx = db.transaction('priceList', 'readwrite')
-    const store = tx.objectStore('priceList')
-    await store.clear()
-    for (const item of items) {
-        await store.put(item)
-    }
-    await tx.done
-}
-
 export async function savePriceListItem(item: Omit<PriceListItem, 'id' | 'createdAt' | 'updatedAt' | 'usageCount'> & { id?: string }): Promise<string> {
     const db = await initDB();
     const now = new Date().toISOString();
@@ -309,27 +262,9 @@ export async function getPriceList(): Promise<PriceListItem[]> {
     return db.getAll('priceList');
 }
 
-export async function getPriceListByCategory(category: PriceCategory): Promise<PriceListItem[]> {
-    const db = await initDB();
-    return db.getAllFromIndex('priceList', 'by-category', category);
-}
-
-export async function getPriceListItem(id: string): Promise<PriceListItem | undefined> {
-    const db = await initDB();
-    return db.get('priceList', id);
-}
-
 export async function deletePriceListItem(id: string): Promise<void> {
     const db = await initDB();
     await db.delete('priceList', id);
-}
-
-export async function incrementPriceItemUsage(id: string): Promise<void> {
-    const db = await initDB();
-    const item = await db.get('priceList', id);
-    if (item) {
-        await db.put('priceList', { ...item, usageCount: item.usageCount + 1, updatedAt: new Date().toISOString() });
-    }
 }
 
 // Learn prices from a sent estimate. Only changed items are written.
@@ -342,83 +277,6 @@ export async function learnFromSentEstimate(items: readonly EstimateItem[]): Pro
     const tx = db.transaction('priceList', 'readwrite');
     await Promise.all([...changed.map((item) => tx.store.put(item)), tx.done]);
     return changed.length;
-}
-
-// ============ RECEIPTS ============
-export interface Receipt {
-    id: string;
-    photoUrl: string;
-    amount?: number;
-    vendor?: string;
-    note?: string;
-    estimateId?: string;
-    date: string;
-    createdAt: string;
-}
-
-export async function saveReceipt(receipt: Omit<Receipt, 'id' | 'createdAt'>): Promise<string> {
-    const db = await initDB();
-    const id = crypto.randomUUID();
-    await db.put('receipts', {
-        ...receipt,
-        id,
-        createdAt: new Date().toISOString(),
-    });
-    return id;
-}
-
-export async function updateReceipt(receipt: Receipt): Promise<void> {
-    const db = await initDB();
-    await db.put('receipts', receipt);
-}
-
-export async function getReceipts(): Promise<Receipt[]> {
-    const db = await initDB();
-    return db.getAllFromIndex('receipts', 'by-date');
-}
-
-export async function deleteReceipt(id: string): Promise<void> {
-    const db = await initDB();
-    await db.delete('receipts', id);
-}
-
-// ============ TIME ENTRIES ============
-export interface TimeEntry {
-    id: string;
-    projectName?: string;
-    estimateId?: string;
-    estimateNumber?: string;
-    startTime: string;
-    endTime?: string;
-    duration?: number; // minutes
-    date: string;
-}
-
-export async function saveTimeEntry(entry: Omit<TimeEntry, 'id'>): Promise<string> {
-    const db = await initDB();
-    const id = crypto.randomUUID();
-    await db.put('timeEntries', { ...entry, id });
-    return id;
-}
-
-export async function updateTimeEntry(entry: TimeEntry): Promise<void> {
-    const db = await initDB();
-    await db.put('timeEntries', entry);
-}
-
-export async function getTimeEntries(): Promise<TimeEntry[]> {
-    const db = await initDB();
-    return db.getAllFromIndex('timeEntries', 'by-date');
-}
-
-export async function getTimeEntriesByDate(date: string): Promise<TimeEntry[]> {
-    const db = await initDB();
-    return db.getAllFromIndex('timeEntries', 'by-date', date);
-}
-
-export async function deleteTimeEntry(id: string): Promise<void> {
-    const db = await initDB();
-    await db.delete('timeEntries', id);
 }
 
 // ============ CLIENTS (CRM) ============
@@ -451,11 +309,6 @@ export async function saveClient(client: Omit<Client, 'id' | 'createdAt'> & { id
 export async function getClients(): Promise<Client[]> {
     const db = await initDB();
     return db.getAllFromIndex('clients', 'by-name');
-}
-
-export async function getClient(id: string): Promise<Client | undefined> {
-    const db = await initDB();
-    return db.get('clients', id);
 }
 
 export async function deleteClient(id: string): Promise<void> {

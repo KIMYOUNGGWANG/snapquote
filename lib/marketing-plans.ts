@@ -51,7 +51,6 @@ export const MARKETING_PLAN_OPTIONS: Array<{
         includes: [
             "Up to 800 estimates per month",
             "Shared English quote standards across techs",
-            "Automation included",
             "Higher-volume quoting for multiple techs",
             "Priority support",
         ],

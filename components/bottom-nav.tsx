@@ -3,18 +3,18 @@
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useHaptic } from "@/hooks/use-haptic"
-import { Home, PlusCircle, Receipt, Bot, MoreHorizontal } from "lucide-react"
+import { Home, PlusCircle, FileText, Bot, MoreHorizontal } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { MoreMenu } from "@/components/more-menu"
 
 export function BottomNav() {
     const pathname = usePathname()
     const haptic = useHaptic()
-    const moreActiveRoutes = ["/clients", "/history", "/profile", "/team", "/time-tracking", "/drafts", "/jobs"]
+    const moreActiveRoutes = ["/clients", "/profile", "/team", "/drafts"]
 
     const links = [
         { href: "/", label: "Home", icon: Home },
-        { href: "/receipts", label: "Receipts", icon: Receipt },
+        { href: "/history", label: "Quotes", icon: FileText },
         { href: "/new-estimate", label: "New", icon: PlusCircle, isMain: true },
         { href: "/automation", label: "Auto", icon: Bot },
         { href: "more", label: "More", icon: MoreHorizontal, isTrigger: true },

@@ -31,9 +31,7 @@ const RETURN_TARGET_LABELS: Record<string, string> = {
     "/new-estimate": "New Estimate",
     "/pricing": "Pricing",
     "/profile": "Profile",
-    "/receipts": "Receipts",
     "/team": "Team Workspace",
-    "/time-tracking": "Time Tracking",
 }
 
 const PRICING_PLAN_LABELS: Record<string, string> = {
