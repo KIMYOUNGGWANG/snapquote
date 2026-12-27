@@ -245,7 +245,7 @@ test("pricing explains voice transcription quota source", async ({ page }) => {
     await expect(sourceContext).toBeVisible()
     await expect(sourceContext).toContainText("Voice capture limit")
     await expect(sourceContext).toContainText("Keep turning recordings into quote-ready scope.")
-    await expect(sourceContext).toContainText("Starter includes 60 transcription minutes")
+    await expect(sourceContext).toContainText("Starter includes 60 voice notes a month")
     await expect(page.getByTestId("pricing-source-recommended-plan")).toContainText("Starter")
     await expect(page.getByTestId("pricing-hero-cta")).toContainText("Starter · USD $34/mo")
 })
