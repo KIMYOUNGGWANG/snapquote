@@ -14,27 +14,19 @@ It is built for the jobs where office software usually fails:
 
 ## Current status
 
-As of 2026-12-01 (`main` @ `9441d2c`): private beta. The core loop works end to end —
+As of 2026-12-27: private beta with no real users yet. The core loop is
 capture → AI estimate → PDF → email/SMS → customer approval portal → Stripe payment →
 job completion report with balance payment.
 
-Validated locally on 2026-12-01:
-
-- `pnpm test` — 388 pass / 0 fail
-- `pnpm exec tsc --noEmit` — 0 errors
-- `pnpm lint` — 0 errors
-
-CI (`.github/workflows/test.yml`) runs `pnpm test` only.
+Tests replace the AI with a fake, so they do not prove that production can generate a quote.
+CI (`.github/workflows/test.yml`) runs the type check, lint, and `pnpm test`. It does not run the build or Playwright.
 
 Blocking a paid launch:
 
-- Production DB is missing every migration after `20261013000000` (checked 2026-12-03 with
-  `supabase migration list --linked`), so the deployed app's request links, walkthroughs and completion
-  reports have no tables, and the plan/usage column protections from PRs #22 and #24 are not live
+- The OpenAI account has no credits (checked 2026-12-27), so production `/api/generate` returns 500
 - `RESEND_FROM_EMAIL` is set in Vercel and Supabase; the sending domain must be verified in Resend
-- `cron-scheduler` is not deployed. Deploy it with `--no-verify-jwt`, set `CRON_SECRET`, create the two vault
-  secrets, then enable the schedule by hand (commands at the end of
-  `supabase/migrations/20261201090000_schedule_followup_automation.sql`)
+- Automatic follow-up is off. `cron-scheduler` is deployed, but the schedule must be enabled by hand (commands at
+  the end of `supabase/migrations/20261201090000_schedule_followup_automation.sql`)
 
 Full feature, API, and schema inventory: [docs/DEVELOPMENT_STATUS.md](./docs/DEVELOPMENT_STATUS.md)
 

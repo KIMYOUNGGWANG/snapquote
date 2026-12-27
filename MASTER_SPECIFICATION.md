@@ -280,7 +280,7 @@ SnapQuote은 현장 기술자(Plumbers, Electricians, Contractors)를 위한 AI 
 app/
   page.tsx                 대시보드
   new-estimate/            견적 작성기 (핵심)
-  history/ drafts/ clients/ receipts/ time-tracking/ automation/ team/ profile/ pricing/
+  history/ drafts/ clients/ automation/ team/ profile/ pricing/
   q/[token]/               고객 포털 (승인·수정 요청·결제·완료 보고서)
   landing/ privacy/ terms/ login/ auth/callback/ payment-success/ quickbooks/callback/
   api/                     48개 라우트 (AI, 구독, 결제, 발송, 포털, 팀, QuickBooks, 추천, 분석)
@@ -332,10 +332,10 @@ tests/
 - 무료 요금제는 AI 매칭 월 2회
 
 ### 5. 비즈니스 도구
-- 고객 관리, 영수증·시간 기록(기기에만 저장), 히스토리 CSV, QuickBooks 인보이스(Pro·Team), 팀 워크스페이스, 추천 프로그램, 자동 후속 연락(Auto-Pilot)
+- 고객 관리, 히스토리 CSV, QuickBooks 인보이스(Pro·Team), 팀 워크스페이스, 추천 프로그램, 자동 후속 연락(Auto-Pilot)
 
 ### 6. Offline-First
-- IndexedDB 스토어: `estimates`, `photos`, `pendingAudio`, `priceList`, `receipts`, `timeEntries`, `clients`
+- IndexedDB 스토어: `estimates`, `photos`, `pendingAudio`, `priceList`, `clients`
 - 온라인 복귀 시 `syncEstimates`(`lib/sync.ts`)가 견적·항목·고객을 upsert. 충돌은 last-write-wins, 동시 실행은 single-flight로 막음
 - 서비스 워커: 페이지 network-first + `/offline.html`, 정적 파일 cache-first
 

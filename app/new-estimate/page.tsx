@@ -43,8 +43,6 @@ import {
     type PaymentLinkIssue,
 } from "@/lib/payment-link-errors"
 import { consumeClientEstimatePrefill } from "@/lib/client-estimate-prefill"
-import { consumeReceiptEstimatePrefill, formatReceiptEstimateNotes } from "@/lib/receipt-estimate-prefill"
-import { consumeTimeEntryEstimatePrefill, formatTimeEntryEstimateNotes } from "@/lib/time-entry-estimate-prefill"
 import {
     getTeamEstimateDetail,
     getTeamEstimateSession,
@@ -214,8 +212,6 @@ function NewEstimatePageContent() {
     const handledApprovalLinkIntentRef = useRef(false)
     const suppressPostAuthDraftToastRef = useRef(false)
     const handledClientPrefillRef = useRef(false)
-    const handledReceiptPrefillRef = useRef(false)
-    const handledTimeEntryPrefillRef = useRef(false)
     const hasHandledUnsentCaptureRestoreRef = useRef(false)
     const canPersistUnsentCaptureDraftRef = useRef(false)
     const resultQuickActionsRef = useRef<HTMLDivElement>(null)
@@ -731,8 +727,6 @@ function NewEstimatePageContent() {
         }
         const teamEstimateId = searchParams.get("teamEstimateId")?.trim() || ""
         const hasClientPrefill = searchParams.get("client") === "1"
-        const hasReceiptPrefill = searchParams.get("receipt") === "1"
-        const hasTimeEntryPrefill = searchParams.get("time") === "1"
         const markUnsentCaptureRestoreHandled = (canPersist = true) => {
             hasHandledUnsentCaptureRestoreRef.current = true
             canPersistUnsentCaptureDraftRef.current = canPersist
@@ -811,44 +805,6 @@ function NewEstimatePageContent() {
                     setIsResultClientDetailsOpen(false)
                 } else {
                     toast("Client details were not available. You can still start a quote.", "warning")
-                }
-
-                replaceComposerUrl("/new-estimate?capture=type")
-            }
-
-            markUnsentCaptureRestoreHandled()
-            return
-        }
-
-        if (hasReceiptPrefill) {
-            if (!handledReceiptPrefillRef.current) {
-                handledReceiptPrefillRef.current = true
-                const prefill = consumeReceiptEstimatePrefill()
-
-                if (prefill) {
-                    setTranscribedText(formatReceiptEstimateNotes(prefill))
-                    toast("Receipt loaded. Add job context before generating.", "success")
-                } else {
-                    toast("Receipt details were not available. You can still start a quote.", "warning")
-                }
-
-                replaceComposerUrl("/new-estimate?capture=type")
-            }
-
-            markUnsentCaptureRestoreHandled()
-            return
-        }
-
-        if (hasTimeEntryPrefill) {
-            if (!handledTimeEntryPrefillRef.current) {
-                handledTimeEntryPrefillRef.current = true
-                const prefill = consumeTimeEntryEstimatePrefill()
-
-                if (prefill) {
-                    setTranscribedText(formatTimeEntryEstimateNotes(prefill))
-                    toast("Time entry loaded. Add materials or scope before generating.", "success")
-                } else {
-                    toast("Time entry details were not available. You can still start a quote.", "warning")
                 }
 
                 replaceComposerUrl("/new-estimate?capture=type")

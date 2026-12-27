@@ -1372,8 +1372,9 @@ test("more menu restart tutorial opens the practice estimate", async ({ page }) 
     await expect(page.getByTestId("estimate-draft-title")).toHaveText("Estimate Draft")
 })
 
-test("more menu exposes operational shortcuts and opens time tracking", async ({ page }) => {
+test("more menu exposes operational shortcuts and opens clients", async ({ page }) => {
     await page.goto("/")
+    await expect(page.getByTestId("bottom-navigation").getByRole("link", { name: "Quotes" })).toHaveAttribute("href", "/history")
 
     await openMoreMenu(page)
 
@@ -1386,8 +1387,6 @@ test("more menu exposes operational shortcuts and opens time tracking", async ({
 
     await expect(page.getByRole("link", { name: /Draft Workbench/ })).toBeVisible()
     await expect(page.getByRole("link", { name: /Clients/ })).toBeVisible()
-    await expect(page.getByRole("link", { name: /History/ })).toBeVisible()
-    await expect(page.getByRole("link", { name: /Time Tracking/ })).toBeVisible()
     await expect(page.getByRole("link", { name: /Team Workspace/ })).toBeVisible()
     await expect(page.getByRole("link", { name: /Upgrade \/ Billing/ })).toBeVisible()
     await expect(page.getByRole("link", { name: /Settings/ })).toBeVisible()
@@ -1396,9 +1395,9 @@ test("more menu exposes operational shortcuts and opens time tracking", async ({
     await expectTouchTarget(page.getByTestId("more-menu-restart-tutorial"))
     await expectTouchTarget(page.getByTestId("more-menu-theme-toggle"))
 
-    await page.getByRole("link", { name: /Time Tracking/ }).click()
-    await expect(page).toHaveURL(/\/time-tracking$/, { timeout: 30_000 })
-    await expect(page.getByRole("heading", { name: "Time Tracking" })).toBeVisible()
+    await page.getByRole("link", { name: /Clients/ }).click()
+    await expect(page).toHaveURL(/\/clients$/, { timeout: 30_000 })
+    await expect(page.getByRole("heading", { name: "Clients" })).toBeVisible()
     await expect(page.getByTestId("bottom-nav-more")).toHaveAttribute("aria-current", "page")
 })
 
@@ -1412,23 +1411,23 @@ test("more menu prioritizes field work shortcuts on mobile", async ({ page }) =>
     const draftLink = page.getByTestId("more-menu-drafts-link")
     const workShortcuts = page.getByTestId("more-menu-work-shortcuts")
     const accountCard = page.getByTestId("more-menu-account-card")
-    const timeLink = page.getByTestId("more-menu-time-tracking-link")
+    const clientsLink = page.getByTestId("more-menu-clients-link")
     const adminShortcuts = page.getByTestId("more-menu-admin-shortcuts")
 
     await expect(menuDialog).toBeVisible()
     await expect(draftLink).toBeVisible()
     await expect(workShortcuts).toBeVisible()
-    await expect(timeLink).toBeVisible()
+    await expect(clientsLink).toBeVisible()
     await expect(adminShortcuts).toBeVisible()
     await expect(draftLink).toContainText("Draft Workbench")
-    await expect(timeLink).toContainText("Job hours")
+    await expect(clientsLink).toContainText("Customer list")
 
     const pageFits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
     const menuBox = await menuDialog.boundingBox()
     const draftBox = await draftLink.boundingBox()
     const workBox = await workShortcuts.boundingBox()
     const accountBox = await accountCard.boundingBox()
-    const timeBox = await timeLink.boundingBox()
+    const clientsBox = await clientsLink.boundingBox()
     const navBox = await page.getByTestId("bottom-navigation").boundingBox()
 
     expect(pageFits).toBe(true)
@@ -1436,14 +1435,14 @@ test("more menu prioritizes field work shortcuts on mobile", async ({ page }) =>
     expect(draftBox).not.toBeNull()
     expect(workBox).not.toBeNull()
     expect(accountBox).not.toBeNull()
-    expect(timeBox).not.toBeNull()
+    expect(clientsBox).not.toBeNull()
     expect(navBox).not.toBeNull()
     expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(navBox!.y - 8)
     expect(draftBox!.y).toBeLessThan(workBox!.y)
     expect(workBox!.y).toBeLessThan(accountBox!.y)
-    expect(timeBox!.y + timeBox!.height).toBeLessThan(accountBox!.y)
+    expect(clientsBox!.y + clientsBox!.height).toBeLessThan(accountBox!.y)
     await expectTouchTarget(draftLink)
-    await expectTouchTarget(timeLink)
+    await expectTouchTarget(clientsLink)
 })
 
 test("more menu opens an accessible feedback dialog", async ({ page }) => {
