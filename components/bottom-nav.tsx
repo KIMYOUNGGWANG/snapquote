@@ -10,7 +10,7 @@ import { MoreMenu } from "@/components/more-menu"
 export function BottomNav() {
     const pathname = usePathname()
     const haptic = useHaptic()
-    const moreActiveRoutes = ["/clients", "/history", "/profile", "/team", "/time-tracking", "/drafts"]
+    const moreActiveRoutes = ["/clients", "/history", "/profile", "/team", "/time-tracking", "/drafts", "/jobs"]
 
     const links = [
         { href: "/", label: "Home", icon: Home },

@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { usePathname } from "next/navigation"
-import { Clock3, FileText, History, Users, Settings, Moon, Sun, LogOut, LifeBuoy, LogIn, Loader2, Sparkles, UserPlus, MessageSquarePlus } from "lucide-react"
+import { ClipboardCheck, Clock3, FileText, History, Users, Settings, Moon, Sun, LogOut, LifeBuoy, LogIn, Loader2, Sparkles, UserPlus, MessageSquarePlus } from "lucide-react"
 import {
     Dialog,
     DialogContent,
@@ -59,6 +59,7 @@ export function MoreMenu({ children }: MoreMenuProps) {
     const workMenuItems = [
         { href: "/clients", label: "Clients", icon: Users, description: "Customer list" },
         { href: "/history", label: "History", icon: History, description: "Past estimates" },
+        { href: "/jobs", label: "Job Desk", icon: ClipboardCheck, description: "Profit and supplies" },
         { href: "/time-tracking", label: "Time Tracking", icon: Clock3, description: "Job hours" },
         { href: "/team", label: "Team Workspace", icon: UserPlus, description: "Crew review" },
     ]

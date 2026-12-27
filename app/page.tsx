@@ -28,6 +28,7 @@ const SetupWizard = dynamic(() => import("@/components/setup-wizard").then(mod =
 import { getPriceList } from "@/lib/db"
 import type { PriceListItem } from "@/types"
 import { getEstimatesNeedingFollowUp, type FollowUpItem, generateFollowUpMessage } from "@/lib/follow-up-service"
+import { buildRevisionContext, storeDuplicateEstimate } from "@/lib/estimates/duplicate"
 import { toast } from "@/components/toast"
 const RevenueChart = dynamic(() => import("@/components/revenue-chart").then(mod => mod.RevenueChart), { ssr: false })
 const FunnelMetricsCard = dynamic(() => import("@/components/funnel-metrics-card").then(mod => mod.FunnelMetricsCard), { ssr: false })
@@ -487,27 +488,7 @@ export default function Home() {
       .filter((value) => typeof value === "string" && value.trim())
       .join("\n\n")
 
-    localStorage.setItem("duplicate_estimate", JSON.stringify({
-      items: estimate.items,
-      sections: estimate.sections,
-      summary_note: estimate.summary_note,
-      payment_terms: estimate.payment_terms,
-      closing_note: estimate.closing_note,
-      clientName: estimate.clientName,
-      clientAddress: estimate.clientAddress,
-      clientEmail: estimate.clientEmail,
-      clientPhone: estimate.clientPhone,
-      clientNotes,
-      taxRate: estimate.taxRate,
-      revisionContext: {
-        originalEstimateId: estimate.id,
-        originalEstimateNumber: estimate.estimateNumber,
-        requestedAt: estimate.customerChangeRequestedAt,
-        customerName: estimate.customerPortalName || estimate.clientName,
-        customerEmail: estimate.customerPortalEmail || estimate.clientEmail,
-        note: customerRequestNote || undefined,
-      },
-    }))
+    storeDuplicateEstimate(estimate, { clientNotes, revisionContext: buildRevisionContext(estimate) })
     router.push("/new-estimate?mode=manual")
   }
 

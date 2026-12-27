@@ -84,6 +84,7 @@ interface SnapQuoteDB extends DBSchema {
             amount?: number;
             vendor?: string;
             note?: string;
+            estimateId?: string;   // Job this cost belongs to
             date: string;          // ISO date
             createdAt: string;
         };
@@ -350,6 +351,7 @@ export interface Receipt {
     amount?: number;
     vendor?: string;
     note?: string;
+    estimateId?: string;
     date: string;
     createdAt: string;
 }
@@ -363,6 +365,11 @@ export async function saveReceipt(receipt: Omit<Receipt, 'id' | 'createdAt'>): P
         createdAt: new Date().toISOString(),
     });
     return id;
+}
+
+export async function updateReceipt(receipt: Receipt): Promise<void> {
+    const db = await initDB();
+    await db.put('receipts', receipt);
 }
 
 export async function getReceipts(): Promise<Receipt[]> {
