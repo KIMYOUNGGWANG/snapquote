@@ -8,10 +8,6 @@ import { FreeEstimatorWidget } from "@/components/free-estimator-widget"
 import { FREE_PLAN_MARKETING_QUOTE_LIMIT } from "@/lib/free-tier"
 import { MARKETING_PLAN_OPTIONS } from "@/lib/marketing-plans"
 
-function AnimatedCounter({ target, suffix = "", prefix = "" }: { target: number, suffix?: string, prefix?: string }) {
-    return <div className="leading-[1.3]">{prefix}{target.toLocaleString()}{suffix}</div>
-}
-
 function TypewriterText({ texts }: { texts: string[] }) {
     const [currentIndex, setCurrentIndex] = useState(0)
 
@@ -57,8 +53,8 @@ export default function LandingPage() {
             title: "Follow-Up + Payment",
             description: "Keep the quote moving until it becomes an approved job.",
             accentClassName: "border-emerald-400/20 bg-emerald-500/10",
-            badge: "Automation",
-            lines: ["Sent 48h ago", "Reminder queued", "Deposit link ready"],
+            badge: "Follow-Up",
+            lines: ["Sent 48h ago", "Follow-up message ready", "Deposit link ready"],
         },
     ]
 
@@ -76,7 +72,6 @@ export default function LandingPage() {
                         <a href="#how-it-works" className="hover:text-white transition-colors">How It Works</a>
                         <a href="#features" className="hover:text-white transition-colors">Features</a>
                         <a href="#pricing" className="hover:text-white transition-colors">Pricing</a>
-                        <a href="#testimonials" className="hover:text-white transition-colors">Reviews</a>
                     </div>
                     <div className="flex items-center gap-3">
                         <Link href="/login" className="hidden md:block text-sm text-gray-400 hover:text-white transition-colors">
@@ -90,19 +85,9 @@ export default function LandingPage() {
                 </div>
             </nav>
 
-            <section className="relative min-h-[76svh] overflow-hidden px-6 pb-8 pt-24">
-                <Image
-                    src="/hero-contractor.png"
-                    alt="Contractor using SnapQuote at a residential job site"
-                    fill
-                    className="object-cover object-[65%_center]"
-                    priority
-                />
-                <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(5,8,14,0.94)_0%,rgba(8,12,18,0.78)_43%,rgba(8,12,18,0.22)_100%)]" />
-                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#0a0a0f] to-transparent" />
-
-                <div className="relative mx-auto flex min-h-[calc(76svh-8rem)] max-w-6xl items-center">
-                    <div className="max-w-2xl">
+            <section className="px-6 pb-12 pt-24 lg:pb-16 lg:pt-28">
+                <div className="mx-auto grid max-w-6xl items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] lg:gap-12">
+                    <div>
                         <h1 className="mb-4 text-[2.15rem] font-bold leading-[1.28] text-white sm:text-4xl md:text-5xl md:leading-[1.18]" data-testid="landing-hero-title">
                             Speak in Spanish or Korean. Send the quote in English.
                         </h1>
@@ -121,7 +106,7 @@ export default function LandingPage() {
                             </div>
                             <div className="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-200">
                                 <CheckCircle className="h-4 w-4" />
-                                English quote draft ready in about 30 seconds
+                                English quote draft ready for your review
                             </div>
                         </div>
 
@@ -151,36 +136,16 @@ export default function LandingPage() {
                             </span>
                         </div>
                     </div>
-                </div>
-            </section>
 
-            <section className="py-8 border-y border-white/5 bg-white/[0.02]">
-                <div className="max-w-6xl mx-auto px-6">
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-                        <div>
-                            <div className="text-2xl md:text-3xl font-bold text-white">
-                                <AnimatedCounter target={30} suffix="sec" />
-                            </div>
-                            <p className="text-xs text-gray-400 mt-1">Native-language notes to English draft</p>
-                        </div>
-                        <div>
-                            <div className="text-2xl md:text-3xl font-bold text-white">
-                                <AnimatedCounter target={10} suffix="hrs" />
-                            </div>
-                            <p className="text-xs text-gray-400 mt-1">Admin hours reclaimed</p>
-                        </div>
-                        <div>
-                            <div className="text-2xl md:text-3xl font-bold text-white">
-                                <AnimatedCounter target={100} suffix="%" />
-                            </div>
-                            <p className="text-xs text-gray-400 mt-1">Offline-first capture</p>
-                        </div>
-                        <div>
-                            <div className="text-2xl md:text-3xl font-bold text-white">
-                                <AnimatedCounter target={2} suffix="min" />
-                            </div>
-                            <p className="text-xs text-gray-400 mt-1">Draft to sendable quote</p>
-                        </div>
+                    <div className="relative aspect-square w-full overflow-hidden rounded-lg border border-white/10" data-testid="landing-hero-photo">
+                        <Image
+                            src="/hero-contractor.png"
+                            alt="Contractor holding up a SnapQuote PDF estimate on a phone at a job site"
+                            fill
+                            sizes="(min-width: 1024px) 28rem, 100vw"
+                            className="object-cover"
+                            priority
+                        />
                     </div>
                 </div>
             </section>
@@ -307,7 +272,7 @@ export default function LandingPage() {
                                 <WifiOff className="h-6 w-6" />
                             </div>
                             <h3 className="font-bold text-lg mb-2">Works Offline</h3>
-                            <p className="text-sm text-gray-400">Basement? Crawlspace? No signal? No problem. Create estimates anywhere, then sync when you&apos;re back online.</p>
+                            <p className="text-sm text-gray-400">Basement? Crawlspace? No signal? Capture notes, voice, and photos anywhere, then draft and sync when you&apos;re back online.</p>
                         </div>
 
                         <div className="rounded-lg border border-white/10 bg-white/5 p-6 transition-colors hover:border-blue-500/20">
@@ -430,14 +395,9 @@ export default function LandingPage() {
                                 <div
                                     key={plan.tier}
                                     className={isTeam
-                                        ? "relative rounded-lg border-2 border-blue-500/30 bg-blue-600/10 p-8"
+                                        ? "rounded-lg border-2 border-blue-500/30 bg-blue-600/10 p-8"
                                         : "rounded-lg border border-white/10 bg-white/5 p-8"}
                                 >
-                                    {isTeam && (
-                                        <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-lg bg-blue-600 px-4 py-1 text-xs font-bold text-white">
-                                            MOST POPULAR
-                                        </div>
-                                    )}
                                     <h3 className="text-lg font-bold mb-1">{plan.label}</h3>
                                     <p className="text-sm text-gray-400 mb-6">{plan.bestFor}</p>
                                     <div className="text-4xl font-bold leading-[1.25] mb-1">{plan.monthlyPrice}</div>
@@ -461,61 +421,6 @@ export default function LandingPage() {
                                 </div>
                             )
                         })}
-                    </div>
-                </div>
-            </section>
-
-            <section id="testimonials" className="py-20 px-6">
-                <div className="max-w-6xl mx-auto">
-                    <div className="text-center mb-16">
-                        <div className="text-sm text-blue-400 font-medium mb-3 uppercase tracking-wider">Built Around Field Interviews</div>
-                        <h2 className="text-3xl font-bold leading-[1.28] md:text-4xl md:leading-[1.3]">
-                            The pain patterns this workflow was built around.
-                        </h2>
-                    </div>
-
-                    <div className="grid md:grid-cols-3 gap-6">
-                        <div className="rounded-lg border border-white/10 bg-white/5 p-6">
-                            <div className="text-xs uppercase tracking-wider text-blue-400 mb-4">Interview theme</div>
-                            <p className="text-sm text-gray-300 mb-4 leading-relaxed">
-                                &quot;If the quote does not go out before I leave, it becomes tonight&apos;s problem.&quot;
-                            </p>
-                            <div className="flex items-center gap-3">
-                                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-500/20 text-sm font-bold text-blue-400">M</div>
-                                <div>
-                                    <p className="text-sm font-medium">Driveway speed matters</p>
-                                    <p className="text-xs text-gray-400">Repeated feedback from owner-operators</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="rounded-lg border border-white/10 bg-white/5 p-6">
-                            <div className="text-xs uppercase tracking-wider text-green-400 mb-4">Interview theme</div>
-                            <p className="text-sm text-gray-300 mb-4 leading-relaxed">
-                                &quot;I can explain the work in Spanish way faster than I can write it in clean English.&quot;
-                            </p>
-                            <div className="flex items-center gap-3">
-                                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-green-500/20 text-sm font-bold text-green-400">S</div>
-                                <div>
-                                    <p className="text-sm font-medium">Native-language voice beats English typing</p>
-                                    <p className="text-xs text-gray-400">Repeated feedback from multilingual service-call crews</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="rounded-lg border border-white/10 bg-white/5 p-6">
-                            <div className="text-xs uppercase tracking-wider text-purple-400 mb-4">Interview theme</div>
-                            <p className="text-sm text-gray-300 mb-4 leading-relaxed">
-                                &quot;Weak signal should not kill the quote while the customer is still ready to say yes.&quot;
-                            </p>
-                            <div className="flex items-center gap-3">
-                                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-500/20 text-sm font-bold text-purple-400">D</div>
-                                <div>
-                                    <p className="text-sm font-medium">Offline-first is not optional</p>
-                                    <p className="text-xs text-gray-400">Repeated feedback from basement and remodel jobs</p>
-                                </div>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </section>
