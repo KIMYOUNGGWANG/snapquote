@@ -61,7 +61,7 @@ function buildFreePlanWatermarkHtml(appUrl: string, referralUrl: string): string
         Made with <a href="${escapeHtml(appUrl)}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:none;">SnapQuote</a>
     </p>
     <p style="margin:8px 0 0;color:#475569;font-size:13px;line-height:1.5;">
-        Speak your job — get a professional estimate in 30 seconds
+        Speak your job — get a professional estimate
     </p>${callToActionHtml}
 </div>`.trim()
 }

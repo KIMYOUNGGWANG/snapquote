@@ -386,10 +386,14 @@ test("mobile voice capture puts recording before notes and clear of bottom navig
         class MockMediaRecorder extends EventTarget {
             ondataavailable: ((event: BlobEvent) => void) | null = null
             onstop: (() => void) | null = null
+            state: RecordingState = "inactive"
 
-            start() {}
+            start() {
+                this.state = "recording"
+            }
 
             stop() {
+                this.state = "inactive"
                 const data = new Blob(["voice note"], { type: "audio/webm" })
                 this.ondataavailable?.({ data } as BlobEvent)
                 this.onstop?.()
